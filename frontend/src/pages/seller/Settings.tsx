@@ -1,10 +1,11 @@
 import { useCallback, useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
-import { Store, Save, Image as ImageIcon, Ban } from 'lucide-react';
+import { Store, Save, Image as ImageIcon, Ban, EyeOff, Mail } from 'lucide-react';
 import { SEO } from '../../components/SEO';
 import { SellerLayout } from '../../components/SellerLayout';
 import { StickyActionBar } from '../../components/StickyActionBar';
+import { siteConfig, supportEmailLink } from '../../config/site';
 import { errorMessage, NETWORK_ERROR_MESSAGE, parseApiError } from '../../utils/apiErrors';
 import { fallbackToPlaceholder, getImageUrl } from '../../utils/url';
 
@@ -173,19 +174,15 @@ export const Settings = () => {
     }
   };
 
-  const handleToggleActivation = async () => {
-    const isCurrentlyActive = formData.status === 'ACTIVE';
-    const newStatus = isCurrentlyActive ? 'INACTIVE' : 'ACTIVE';
+  // Sellers may only hide their store (ACTIVE -> INACTIVE). Reactivation is admin-only;
+  // the backend rejects a seller's status=ACTIVE with 403.
+  const handleHideStore = async () => {
+    if (formData.status !== 'ACTIVE') return;
 
     if (
-      isCurrentlyActive &&
-      !window.confirm('Mağazanızı deaktiv etmək istədiyinizə əminsiniz? Müştərilər artıq mağazanızı görməyəcək.')
-    ) {
-      return;
-    }
-    if (
-      !isCurrentlyActive &&
-      !window.confirm('Mağazanızı aktiv etmək istədiyinizə əminsiniz? Mağazanız və məhsullarınız təkrar görünən olacaq.')
+      !window.confirm(
+        'Gizlətdikdən sonra mağazanı yalnız AzCloth admini yenidən aktivləşdirə bilər. Davam edilsin?'
+      )
     ) {
       return;
     }
@@ -198,18 +195,17 @@ export const Settings = () => {
           Authorization: `Bearer ${token}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ status: newStatus }),
+        body: JSON.stringify({ status: 'INACTIVE' }),
       });
 
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
-        setMessage({
-          type: 'success',
-          text: isCurrentlyActive ? 'Mağaza deaktiv edildi.' : 'Mağaza aktiv edildi.',
-        });
+        setMessage({ type: 'success', text: 'Mağaza gizlədildi.' });
         fetchStoreData();
       } else {
-        setMessage({ type: 'error', text: data.error || 'Status dəyişdirilə bilmədi.' });
+        // Show the server's message (e.g. 403 "Mağazanı yalnız admin aktivləşdirə bilər.").
+        const parsed = parseApiError(data, 'Status dəyişdirilə bilmədi.', ['status']);
+        setMessage({ type: 'error', text: parsed.fields.status || parsed.message });
       }
     } catch {
       setMessage({ type: 'error', text: NETWORK_ERROR_MESSAGE });
@@ -225,6 +221,13 @@ export const Settings = () => {
   }
 
   const isSuspended = formData.status === 'SUSPENDED';
+  const reactivationEmailLink =
+    formData.status === 'INACTIVE'
+      ? supportEmailLink(
+          'Mağazanın yenidən aktivləşdirilməsi',
+          `Salam, AzCloth komandası.\n\n"${formData.name}" mağazasının yenidən aktivləşdirilməsini xahiş edirəm.\n\nTəşəkkürlər.`
+        )
+      : null;
 
   return (
     <SellerLayout>
@@ -470,41 +473,47 @@ export const Settings = () => {
           </form>
         </div>
 
-        {!isSuspended && (
+        {formData.status === 'ACTIVE' && (
           <div className="mt-12">
-            {formData.status === 'ACTIVE' ? (
-              <div className="bg-red-50 border border-red-100 rounded-3xl p-6 sm:p-8 flex flex-col md:flex-row items-center justify-between gap-4">
-                <div>
-                  <h3 className="text-red-800 font-bold text-lg mb-1">Mağazanı Deaktiv Et</h3>
-                  <p className="text-red-600/80 text-sm">
-                    Bu əməliyyat mağazanızı və məhsullarınızı platformadan müvəqqəti gizlədəcək.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleToggleActivation}
-                  className="w-full md:w-auto bg-red-600 text-white font-bold px-6 py-3 rounded-xl hover:bg-red-700 transition whitespace-nowrap"
-                >
-                  Deaktiv Et
-                </button>
+            <div className="bg-red-50 border border-red-100 rounded-3xl p-6 sm:p-8 flex flex-col md:flex-row items-center justify-between gap-4">
+              <div>
+                <h3 className="text-red-800 font-bold text-lg mb-1">Mağazanı gizlət</h3>
+                <p className="text-red-600/80 text-sm">
+                  Bu əməliyyat mağazanızı və məhsullarınızı platformadan gizlədəcək. Mağazanı yenidən yalnız AzCloth admini aktivləşdirə bilər.
+                </p>
               </div>
-            ) : (
-              <div className="bg-green-50 border border-green-100 rounded-3xl p-6 sm:p-8 flex flex-col md:flex-row items-center justify-between gap-4">
-                <div>
-                  <h3 className="text-green-800 font-bold text-lg mb-1">Mağazanı Aktiv Et</h3>
-                  <p className="text-green-600/80 text-sm">
-                    Bu əməliyyat mağazanızı və məhsullarınızı platformada təkrar görünən edəcək.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleToggleActivation}
-                  className="w-full md:w-auto bg-green-600 text-white font-bold px-6 py-3 rounded-xl hover:bg-green-700 transition whitespace-nowrap"
-                >
-                  Aktiv Et
-                </button>
+              <button
+                type="button"
+                onClick={handleHideStore}
+                className="w-full md:w-auto min-h-12 bg-red-600 text-white font-bold px-6 py-3 rounded-xl hover:bg-red-700 transition whitespace-nowrap"
+              >
+                Mağazanı gizlət
+              </button>
+            </div>
+          </div>
+        )}
+
+        {formData.status === 'INACTIVE' && (
+          <div className="mt-12">
+            <div className="bg-gray-50 border border-gray-200 rounded-3xl p-6 sm:p-8 flex items-start gap-4">
+              <div className="w-10 h-10 bg-gray-100 text-gray-600 rounded-full flex items-center justify-center flex-shrink-0">
+                <EyeOff size={20} />
               </div>
-            )}
+              <div>
+                <h3 className="text-gray-900 font-bold text-lg mb-1">Mağazanız gizlədilib</h3>
+                <p className="text-gray-600 text-sm leading-relaxed">
+                  Mağazanız və məhsullarınız hazırda alıcılara görünmür. Mağazanı yenidən görünən etmək üçün AzCloth ilə əlaqə saxlayın.
+                </p>
+                {reactivationEmailLink && (
+                  <a
+                    href={reactivationEmailLink}
+                    className="mt-4 inline-flex items-center gap-2 min-h-12 px-5 rounded-xl bg-white border border-gray-200 text-gray-900 font-bold hover:border-orange-500 transition"
+                  >
+                    <Mail size={18} /> {siteConfig.contact.email}
+                  </a>
+                )}
+              </div>
+            </div>
           </div>
         )}
       </div>

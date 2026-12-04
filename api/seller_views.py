@@ -2,6 +2,7 @@ import json
 import logging
 
 from django.db import transaction
+from django.utils import timezone
 from django.db.models import Avg, Count, Sum
 from rest_framework import permissions, status, viewsets
 from rest_framework.decorators import action
@@ -397,17 +398,49 @@ class SellerStoreView(APIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
 
-        status_update = request.data.get('status')
-        if status_update is not None:
-            if status_update not in [Store.STATUS_ACTIVE, Store.STATUS_INACTIVE]:
+        # Store status authorization. A seller may only HIDE an ACTIVE store
+        # (ACTIVE -> INACTIVE); activation is admin-only. A request carrying a
+        # forbidden/invalid status is rejected as a whole before any other field
+        # or upload is processed, so nothing is partially saved.
+        if 'status' in request.data:
+            if hasattr(request.data, 'getlist'):
+                values = request.data.getlist('status')
+            else:
+                values = [request.data.get('status')]
+            if len(values) != 1 or not isinstance(values[0], str):
+                return Response({"error": "Yanlış mağaza statusu."}, status=400)
+            requested = values[0].strip().upper()
+            if requested == Store.STATUS_ACTIVE:
                 return Response(
-                    {"error": "Satıcı mağaza statusunu yalnız ACTIVE və ya INACTIVE edə bilər."},
-                    status=400,
+                    {"error": "Mağazanı yalnız admin aktivləşdirə bilər."},
+                    status=status.HTTP_403_FORBIDDEN,
                 )
-            store.status = status_update
-            store.save(update_fields=['status', 'updated_at'])
-            msg = "Mağaza deaktiv edildi." if status_update == Store.STATUS_INACTIVE else "Mağaza aktiv edildi."
-            return Response({"message": msg, "status": store.status})
+            if requested != Store.STATUS_INACTIVE:
+                return Response({"error": "Yanlış mağaza statusu."}, status=400)
+            # Only the hide toggle is applied; other fields sent alongside a valid
+            # INACTIVE are ignored (pre-existing behaviour of this branch).
+            if store.status == Store.STATUS_INACTIVE:
+                # Idempotent: already hidden, nothing to change or audit.
+                return Response({"message": "Mağaza artıq gizlidir.", "status": store.status})
+            if store.status != Store.STATUS_ACTIVE:
+                return Response({"error": "Yanlış mağaza statusu."}, status=400)
+            # Conditional UPDATE: only succeeds if the row is still ACTIVE, so a
+            # concurrent admin suspend can never be overwritten by a seller hide.
+            hidden = Store.objects.filter(pk=store.pk, status=Store.STATUS_ACTIVE).update(
+                status=Store.STATUS_INACTIVE, updated_at=timezone.now(),
+            )
+            if hidden != 1:
+                return Response(
+                    {"error": "Mağazanın statusu dəyişib. Səhifəni yeniləyin."},
+                    status=status.HTTP_409_CONFLICT,
+                )
+            store.status = Store.STATUS_INACTIVE
+            from .admin_views import log_audit
+            log_audit(
+                request.user, 'seller_hide_store', 'Store', store.id,
+                {'from': Store.STATUS_ACTIVE, 'to': Store.STATUS_INACTIVE},
+            )
+            return Response({"message": "Mağaza deaktiv edildi.", "status": store.status})
 
         # Validate uploads first, keeping the established image checks/messages.
         image_updates = {}

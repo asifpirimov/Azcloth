@@ -51,8 +51,8 @@ class SellerStoreUpdateSerializer(serializers.ModelSerializer):
     """
     Validates seller-editable store profile fields for PATCH /api/seller/store/.
 
-    Logo/cover uploads and the ACTIVE/INACTIVE status toggle are still handled
-    in SellerStoreView so their existing behaviour and messages are preserved.
+    Logo/cover uploads and the seller hide toggle (ACTIVE -> INACTIVE only) are
+    handled in SellerStoreView. `status` is deliberately NOT a field here.
     """
     name = serializers.CharField(
         max_length=255,

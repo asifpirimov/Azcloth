@@ -302,7 +302,8 @@ class SellerIsolationAndStoreSecurityTests(BaseAzClothMixin, TestCase):
         self.store_a.refresh_from_db()
         self.assertEqual(self.store_a.status, Store.STATUS_SUSPENDED)
 
-    def test_active_seller_can_toggle_active_inactive(self):
+    def test_active_seller_can_hide_but_not_reactivate(self):
+        # Sellers may hide (ACTIVE -> INACTIVE); only an admin can activate.
         client = self.auth_client(self.seller_a)
         res1 = client.patch('/api/seller/store/', {'status': 'INACTIVE'}, format='json')
         self.assertEqual(res1.status_code, 200)
@@ -310,9 +311,9 @@ class SellerIsolationAndStoreSecurityTests(BaseAzClothMixin, TestCase):
         self.assertEqual(self.store_a.status, Store.STATUS_INACTIVE)
 
         res2 = client.patch('/api/seller/store/', {'status': 'ACTIVE'}, format='json')
-        self.assertEqual(res2.status_code, 200)
+        self.assertEqual(res2.status_code, 403)
         self.store_a.refresh_from_db()
-        self.assertEqual(self.store_a.status, Store.STATUS_ACTIVE)
+        self.assertEqual(self.store_a.status, Store.STATUS_INACTIVE)
 
     def test_seller_store_rejects_unsafe_urls(self):
         client = self.auth_client(self.seller_a)
