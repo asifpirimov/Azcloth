@@ -23,7 +23,6 @@ from .auth_views import (
     RegisterView,
     ResendOTPView,
     StoreRegisterView,
-    StoreTokenVerifyView,
     VerifyEmailView,
 )
 from .seller_views import SellerProductViewSet, SellerStatisticsView, SellerStoreView
@@ -66,7 +65,6 @@ urlpatterns = [
     path('auth/password-reset/request/', PasswordResetRequestView.as_view(), name='auth_password_reset_request'),
     path('auth/password-reset/confirm/', PasswordResetConfirmView.as_view(), name='auth_password_reset_confirm'),
     path('auth/store-register/', StoreRegisterView.as_view(), name='store_register'),
-    path('auth/store-token-verify/', StoreTokenVerifyView.as_view(), name='store_token_verify'),
 
     path('admin/invites/', StoreInvitationView.as_view(), name='admin_invites'),
     path('admin/reports/', AdminReportListView.as_view(), name='admin_reports'),

@@ -7,6 +7,7 @@ from django.db.models import Count, Sum
 from apps.stores.models import Store, StoreInvitation, StoreReport
 from apps.products.models import Product
 from api.serializers import StoreReportSerializer
+from apps.stores.applications import unique_store_slug
 
 class IsAdmin(permissions.BasePermission):
     def has_permission(self, request, view):
@@ -33,12 +34,7 @@ class StoreInvitationView(APIView):
         if not store_name:
             return Response({'error': 'Mağaza adı qeyd edilməlidir.'}, status=status.HTTP_400_BAD_REQUEST)
         
-        base_slug = slugify(store_name)
-        slug = base_slug
-        counter = 1
-        while Store.objects.filter(slug=slug).exists():
-            slug = f"{base_slug}-{counter}"
-            counter += 1
+        slug = unique_store_slug(store_name)
 
         store = Store.objects.create(
             name=store_name,

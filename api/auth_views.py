@@ -531,10 +531,12 @@ class GoogleLoginView(APIView):
             return Response({'error': 'Invalid token'}, status=400)
 
 
-from apps.stores.models import Store, StoreInvitation
+from apps.stores.models import Store
 
 
 class StoreRegisterView(generics.CreateAPIView):
+    """Public store application: creates the seller User and a PENDING_EMAIL Store."""
+
     permission_classes = (AllowAny,)
     # Anonymous by design (never reads request.user): skip authentication so a
     # stale/valid access_token cookie cannot trigger the cookie-auth CSRF check.
@@ -544,11 +546,7 @@ class StoreRegisterView(generics.CreateAPIView):
     def create(self, request, *args, **kwargs):
         from django.db import transaction
         from rest_framework.exceptions import ValidationError as DRFValidationError
-        from .validators import validate_az_phone, validate_safe_url
-
-        token = request.data.get('token')
-        if not token:
-            return Response({'error': 'Token qeyd edilməyib.'}, status=400)
+        from apps.stores.applications import clean_application_fields, unique_store_slug
 
         # Rate-limit check
         email = request.data.get('email', '')
@@ -561,40 +559,30 @@ class StoreRegisterView(generics.CreateAPIView):
             resp['Retry-After'] = str(retry_after)
             return resp
 
-        # Optional at registration; when given it must be a valid AZ mobile number.
+        # Validate user and store fields together so the form can show every error at once.
+        serializer = self.get_serializer(data=request.data)
+        errors = {}
+        if not serializer.is_valid():
+            errors.update(serializer.errors)
+        store_fields = {}
         try:
-            whatsapp = validate_az_phone(request.data.get('whatsapp_number'), allow_blank=True)
+            store_fields = clean_application_fields(request.data)
         except DRFValidationError as exc:
-            raise DRFValidationError({'whatsapp_number': exc.detail})
-        instagram_raw = (request.data.get('instagram_url') or '').strip()
-        instagram = validate_safe_url(instagram_raw, field_name='Instagram URL')
-        theme = (request.data.get('theme') or '').strip()
+            errors.update(exc.detail)
+        if errors:
+            raise DRFValidationError(errors)
 
         with transaction.atomic():
-            # Lock invitation row so concurrent claims cannot race.
-            invitation = (
-                StoreInvitation.objects.select_for_update()
-                .select_related('store')
-                .filter(token=token, is_revoked=False, store__status=Store.STATUS_INVITED)
-                .first()
-            )
-            if not invitation:
-                return Response({'error': 'Dəvət linki etibarsızdır və ya artıq istifadə olunub.'}, status=400)
-
-            serializer = self.get_serializer(data=request.data)
-            serializer.is_valid(raise_exception=True)
             user = serializer.save()
 
-            store = invitation.store
-            store.owner = user
-            # Keep store status INVITED until OTP verification succeeds in VerifyEmailView.
-            if whatsapp:
-                store.whatsapp_number = whatsapp
-            if instagram:
-                store.instagram_url = instagram
-            if theme in dict(Store.THEME_CHOICES):
-                store.theme = theme
-            store.save()
+            from django.utils import timezone
+            Store.objects.create(
+                owner=user,
+                slug=unique_store_slug(store_fields['name']),
+                status=Store.STATUS_PENDING_EMAIL,
+                terms_accepted_at=timezone.now(),
+                **store_fields,
+            )
 
             otp = _make_otp()
 
@@ -614,10 +602,6 @@ class StoreRegisterView(generics.CreateAPIView):
                     status=503,
                 )
 
-            invitation.is_revoked = True
-            invitation.save(update_fields=['is_revoked'])
-
-            from django.utils import timezone
             import datetime
             from apps.accounts.models import EmailVerification
 
@@ -633,23 +617,6 @@ class StoreRegisterView(generics.CreateAPIView):
             'message': 'Qeydiyyat uğurla tamamlandı. Zəhmət olmasa emailinizə göndərilən kodu daxil edərək hesabınızı təsdiqləyin.',
             'email': user.email
         }, status=201)
-
-class StoreTokenVerifyView(APIView):
-    permission_classes = (AllowAny,)
-
-    def get(self, request):
-        token = request.query_params.get('token')
-        if not token:
-            return Response({'error': 'Token yoxdur.'}, status=400)
-            
-        invitation = StoreInvitation.objects.filter(token=token, is_revoked=False, store__status=Store.STATUS_INVITED).select_related('store').first()
-        if not invitation:
-            return Response({'valid': False, 'error': 'Token etibarsızdır və ya istifadə olunub.'})
-            
-        return Response({
-            'valid': True,
-            'store_name': invitation.store.name
-        })
 
 from rest_framework.permissions import IsAuthenticated
 

@@ -1,5 +1,6 @@
 """Open store registration: validation, snapshot and submission of applications."""
 
+from django.utils.text import slugify
 from rest_framework.exceptions import ValidationError
 
 from api.validators import AZ_CONTACT_PHONE_ERROR, validate_az_phone, validate_safe_url
@@ -16,6 +17,17 @@ APPLICATION_FIELDS = (
     'name', 'whatsapp_number', 'phone', 'store_type', 'city', 'district',
     'address', 'instagram_url', 'tiktok_url', 'other_url', 'description',
 )
+
+
+def unique_store_slug(name: str) -> str:
+    """Slugify ``name`` and add a -1, -2 ... suffix until it is unused."""
+    base_slug = slugify(name) or 'magaza'
+    slug = base_slug
+    counter = 1
+    while Store.objects.filter(slug=slug).exists():
+        slug = f"{base_slug}-{counter}"
+        counter += 1
+    return slug
 
 
 def _text(value):

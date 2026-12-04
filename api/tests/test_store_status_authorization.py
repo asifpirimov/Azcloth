@@ -291,19 +291,19 @@ class AdminAndInviteFlowPreservedTests(StoreStatusBase):
 
     @patch('api.auth_views._send_otp_email')
     def test_invite_register_verify_activates_store(self, mock_send):
-        inv = self.client_a.post('/api/admin/invites/', {'store_name': 'Invite Flow Shop'}, format='json')
-        self.assertEqual(inv.status_code, 201)
-        token = inv.json()['token']
         anon = APIClient()
         reg = anon.post('/api/auth/store-register/', {
-            'token': token,
             'username': 'invite_flow_seller',
             'email': 'invite_flow_seller@example.com',
             'password': 'StrongPassword123!',
+            'first_name': 'Invite', 'last_name': 'Seller', 'terms_accepted': True,
+            'name': 'Invite Flow Shop', 'whatsapp_number': '050 123 45 67', 'store_type': 'ONLINE',
         }, format='json')
         self.assertEqual(reg.status_code, 201)
         store = Store.objects.get(name='Invite Flow Shop')
-        self.assertEqual(store.status, Store.STATUS_INVITED)
+        self.assertEqual(store.status, Store.STATUS_PENDING_EMAIL)
+        # Fixture: VerifyEmailView still activates INVITED stores (changes in Task 4).
+        Store.objects.filter(pk=store.pk).update(status=Store.STATUS_INVITED)
 
         otp = mock_send.call_args.kwargs['otp']
         ver = anon.post('/api/auth/verify-email/', {

@@ -11,7 +11,7 @@ Covers:
 - RegisterView: 201 on success
 - ResendOTPView: 429 when cooldown active (Retry-After header)
 - ResendOTPView: 503 on send failure
-- StoreRegisterView: rolls back store + invitation on send failure
+- StoreRegisterView: rolls back user + store on send failure
 """
 
 import re
@@ -253,55 +253,40 @@ class ResendOTPViewTests(TestCase):
 
 
 # ---------------------------------------------------------------------------
-# Integration: StoreRegisterView — invitation rollback on failure
+# Integration: StoreRegisterView — full rollback on failure
 # ---------------------------------------------------------------------------
 
 class StoreRegisterRollbackTests(TestCase):
     def setUp(self):
         cache.clear()
-        import uuid
-        self.store = Store.objects.create(
-            name='Test Boutique',
-            slug='test-boutique',
-            status=Store.STATUS_INVITED,
-        )
-        self.invitation = StoreInvitation.objects.create(
-            store=self.store,
-            token=str(uuid.uuid4()),
-            is_revoked=False,
-        )
 
     def tearDown(self):
         cache.clear()
 
     @patch('api.auth_views._send_otp_email', side_effect=Exception('timeout'))
-    def test_invitation_not_consumed_on_send_failure(self, _mock_send):
+    def test_store_and_user_not_created_on_send_failure(self, _mock_send):
         """
-        When OTP send fails:
-        - Store stays STATUS_INVITED with no owner.
-        - StoreInvitation remains is_revoked=False.
-        - User row is deleted.
+        When OTP send fails the whole transaction rolls back:
+        - no Store row is created,
+        - no User row is created,
         - 503 returned.
         """
         from rest_framework.test import APIClient
         client = APIClient()
         res = client.post('/api/auth/store-register/', {
-            'token': str(self.invitation.token),
             'username': 'storeowner',
             'email': 'owner@example.com',
             'password': 'Secure123!',
+            'first_name': 'Store',
+            'last_name': 'Owner',
+            'terms_accepted': True,
+            'name': 'Test Boutique',
+            'whatsapp_number': '050 123 45 67',
+            'store_type': 'ONLINE',
         }, format='json')
 
         self.assertEqual(res.status_code, 503, res.json())
-
-        self.invitation.refresh_from_db()
-        self.assertFalse(self.invitation.is_revoked, "Invitation must NOT be revoked on failure")
-
-        self.store.refresh_from_db()
-        self.assertEqual(self.store.status, Store.STATUS_INVITED,
-                         "Store must revert to INVITED status")
-        self.assertIsNone(self.store.owner, "Store must have no owner after rollback")
-
+        self.assertFalse(Store.objects.filter(name='Test Boutique').exists(),
+                         "Store must not exist after rollback")
         self.assertFalse(User.objects.filter(username='storeowner').exists(),
                          "User row must be deleted after rollback")
-

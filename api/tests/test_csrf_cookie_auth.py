@@ -124,16 +124,15 @@ class AnonymousEndpointsWithAuthCookieTests(CookieCsrfFixtureMixin, TestCase):
 
     @patch('api.auth_views._send_otp_email')
     def test_store_register_with_cookie_not_403(self, mock_send):
-        store = Store.objects.create(name='Invited Shop', slug='cc-invited-shop', status=Store.STATUS_INVITED)
-        inv = StoreInvitation.objects.create(store=store, token=str(uuid.uuid4()), is_revoked=False)
         res = self.cookie_client().post('/api/auth/store-register/', {
-            'token': inv.token,
             'username': 'cc_shopowner',
             'email': 'cc_shopowner@example.com',
             'password': 'StrongPassword123!',
+            'first_name': 'Cc', 'last_name': 'Owner', 'terms_accepted': True,
+            'name': 'Cc Shop', 'whatsapp_number': '050 123 45 67', 'store_type': 'ONLINE',
         }, format='json')
         self.assertEqual(res.status_code, 201, res.content)
-        store.refresh_from_db()
+        store = Store.objects.get(name='Cc Shop')
         self.assertEqual(store.owner.email, 'cc_shopowner@example.com')
 
     @patch('api.auth_views._send_otp_email')
