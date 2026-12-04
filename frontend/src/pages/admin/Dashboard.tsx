@@ -146,7 +146,7 @@ export const AdminDashboard = () => {
   if (loading) return <div className="p-20 text-center text-gray-500">Yüklənir...</div>;
 
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-12">
+    <div className="w-full max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-12">
       <SEO title="Admin Paneli" noindex={true} />
       {/* Header */}
       <div className="flex flex-wrap items-center gap-4 mb-10">
