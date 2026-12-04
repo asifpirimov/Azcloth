@@ -274,8 +274,8 @@ class AdminAndInviteFlowPreservedTests(StoreStatusBase):
         self.admin = make_user('st_admin', User.ROLE_ADMIN)
         self.client_a = auth_client(self.admin)
 
-    def test_admin_activate_from_inactive_suspended_invited(self):
-        for start in (Store.STATUS_INACTIVE, Store.STATUS_SUSPENDED, Store.STATUS_INVITED):
+    def test_admin_activate_from_inactive_and_suspended(self):
+        for start in (Store.STATUS_INACTIVE, Store.STATUS_SUSPENDED):
             with self.subTest(start=start):
                 self.set_status(start)
                 res = self.client_a.post(f'/api/admin/stores/{self.store.id}/status/', {'action': 'activate'}, format='json')
@@ -354,3 +354,93 @@ class HideRaceWithAdminSuspendTests(StoreStatusBase):
         self.assertIn(res.status_code, (403, 409), res.content)
         self.assertEqual(self.current_status(), Store.STATUS_SUSPENDED)
         self.assertEqual(AuditLog.objects.filter(action='seller_hide_store').count(), before)
+
+
+class AdminActivateGuardTests(StoreStatusBase):
+    """Admin reactivation: only INACTIVE/SUSPENDED -> ACTIVE; never overwrites other fields."""
+
+    STATUS_URL = '/api/admin/stores/{}/status/'
+
+    def setUp(self):
+        super().setUp()
+        self.admin = make_user('guard_admin', User.ROLE_ADMIN)
+        self.client_a = auth_client(self.admin)
+
+    def _activate(self, client=None):
+        return (client or self.client_a).post(self.STATUS_URL.format(self.store.id), {'action': 'activate'}, format='json')
+
+    def test_inactive_store_reactivated_and_audited(self):
+        self.set_status(Store.STATUS_INACTIVE)
+        before = AuditLog.objects.filter(action='activate_store').count()
+        res = self._activate()
+        self.assertEqual(res.status_code, 200, res.content)
+        self.assertEqual(res.json()['status'], Store.STATUS_ACTIVE)
+        self.assertEqual(self.current_status(), Store.STATUS_ACTIVE)
+        self.assertEqual(AuditLog.objects.filter(action='activate_store').count(), before + 1)
+        log = AuditLog.objects.filter(action='activate_store').latest('id')
+        self.assertEqual(log.actor, self.admin)
+        self.assertEqual(log.target_id, str(self.store.id))
+
+    def test_suspended_store_reactivated_and_reason_cleared(self):
+        Store.objects.filter(pk=self.store.pk).update(status=Store.STATUS_SUSPENDED, suspension_reason='Policy')
+        res = self._activate()
+        self.assertEqual(res.status_code, 200, res.content)
+        self.store.refresh_from_db()
+        self.assertEqual(self.store.status, Store.STATUS_ACTIVE)
+        self.assertEqual(self.store.suspension_reason, '')
+
+    def test_invited_store_cannot_be_activated_by_admin(self):
+        """Invited stores become ACTIVE only through the invite OTP flow (Founder decision K2)."""
+        self.set_status(Store.STATUS_INVITED)
+        before = AuditLog.objects.filter(action='activate_store').count()
+        res = self._activate()
+        self.assertEqual(res.status_code, 409, res.content)
+        self.assertEqual(self.current_status(), Store.STATUS_INVITED)
+        self.assertEqual(AuditLog.objects.filter(action='activate_store').count(), before)
+
+    def test_already_active_store_returns_409_without_audit(self):
+        before = AuditLog.objects.filter(action='activate_store').count()
+        res = self._activate()
+        self.assertEqual(res.status_code, 409, res.content)
+        self.assertEqual(self.current_status(), Store.STATUS_ACTIVE)
+        self.assertEqual(AuditLog.objects.filter(action='activate_store').count(), before)
+
+    def test_seller_and_buyer_cannot_use_admin_activate(self):
+        self.set_status(Store.STATUS_INACTIVE)
+        buyer = make_user('guard_buyer', User.ROLE_BUYER)
+        for client in (self.client_s, auth_client(buyer)):
+            with self.subTest(client=client):
+                self.assertEqual(self._activate(client).status_code, 403)
+        self.assertEqual(self.current_status(), Store.STATUS_INACTIVE)
+
+    def _with_stale_admin_read(self, new_status, call):
+        """The admin view read the store, then the seller renamed it before the admin's write."""
+        from django.db.models.query import QuerySet
+        Store.objects.filter(pk=self.store.pk).update(status=new_status)
+        stale = Store.objects.get(pk=self.store.pk)
+        Store.objects.filter(pk=self.store.pk).update(name='Seller Renamed')
+        real_first = QuerySet.first
+
+        def first_returning_stale(qs):
+            return stale if qs.model is Store else real_first(qs)
+
+        with patch.object(QuerySet, 'first', first_returning_stale):
+            return call()
+
+    def test_activate_does_not_overwrite_concurrent_seller_edit(self):
+        res = self._with_stale_admin_read(Store.STATUS_INACTIVE, self._activate)
+        self.assertEqual(res.status_code, 200, res.content)
+        self.store.refresh_from_db()
+        self.assertEqual(self.store.status, Store.STATUS_ACTIVE)
+        self.assertEqual(self.store.name, 'Seller Renamed')
+
+    def test_suspend_does_not_overwrite_concurrent_seller_edit(self):
+        res = self._with_stale_admin_read(
+            Store.STATUS_ACTIVE,
+            lambda: self.client_a.post(self.STATUS_URL.format(self.store.id),
+                                       {'action': 'suspend', 'reason': 'Policy'}, format='json'),
+        )
+        self.assertEqual(res.status_code, 200, res.content)
+        self.store.refresh_from_db()
+        self.assertEqual(self.store.status, Store.STATUS_SUSPENDED)
+        self.assertEqual(self.store.name, 'Seller Renamed')

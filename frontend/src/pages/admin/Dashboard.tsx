@@ -14,6 +14,7 @@ import {
   CheckCircle,
 } from 'lucide-react';
 import { SEO } from '../../components/SEO';
+import { NETWORK_ERROR_MESSAGE, parseApiError } from '../../utils/apiErrors';
 
 export const AdminDashboard = () => {
   const { user, isAuthenticated } = useAuth();
@@ -27,6 +28,8 @@ export const AdminDashboard = () => {
   const [inviteLoading, setInviteLoading] = useState(false);
   const [inviteError, setInviteError] = useState('');
   const [copiedToken, setCopiedToken] = useState<string | null>(null);
+  const [activatingId, setActivatingId] = useState<number | null>(null);
+  const [storeMessage, setStoreMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const fetchDashboard = useCallback(async () => {
     const token = localStorage.getItem('azcloth_token');
@@ -96,6 +99,40 @@ export const AdminDashboard = () => {
       setInviteError(err.message);
     } finally {
       setInviteLoading(false);
+    }
+  };
+
+  // Admin-only reactivation of a hidden (INACTIVE) store. The backend also accepts
+  // SUSPENDED (used from the Reports page) and refuses everything else with 409.
+  const handleActivateStore = async (store: { id: number; name: string }) => {
+    if (activatingId !== null) return;
+    const ok = window.confirm(
+      `"${store.name}" mağazası yenidən aktivləşdirilsin? Mağaza və məhsulları dərhal alıcılara görünəcək.`
+    );
+    if (!ok) return;
+    setActivatingId(store.id);
+    setStoreMessage(null);
+    const token = localStorage.getItem('azcloth_token');
+    try {
+      const res = await fetch(`${import.meta.env.VITE_API_URL}/api/admin/stores/${store.id}/status/`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ action: 'activate' }),
+      });
+      if (res.ok) {
+        setStoreMessage({ type: 'success', text: `"${store.name}" mağazası aktivləşdirildi.` });
+      } else {
+        const data = await res.json().catch(() => null);
+        setStoreMessage({ type: 'error', text: parseApiError(data, 'Mağazanı aktivləşdirmək alınmadı.').message });
+      }
+      fetchDashboard();
+    } catch {
+      setStoreMessage({ type: 'error', text: NETWORK_ERROR_MESSAGE });
+    } finally {
+      setActivatingId(null);
     }
   };
 
@@ -175,12 +212,22 @@ export const AdminDashboard = () => {
       <div className="bg-white rounded-3xl border border-gray-100 shadow-sm mb-10 overflow-hidden">
         <div className="p-6 sm:p-8 pb-0">
           <h2 className="font-serif text-xl font-bold text-gray-900 mb-6">Mağazalar</h2>
+          {storeMessage && (
+            <div
+              role={storeMessage.type === 'error' ? 'alert' : 'status'}
+              className={`mb-6 px-4 py-3 rounded-xl text-sm font-medium ${
+                storeMessage.type === 'error' ? 'bg-red-50 text-red-700' : 'bg-green-50 text-green-700'
+              }`}
+            >
+              {storeMessage.text}
+            </div>
+          )}
         </div>
         {stats?.stores?.length === 0 ? (
           <div className="p-12 text-center text-gray-500">Hələ heç bir aktiv mağaza yoxdur.</div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left min-w-[640px]">
+            <table className="w-full text-left min-w-[760px]">
               <thead className="bg-gray-50 text-gray-500 text-xs uppercase tracking-wider font-bold">
                 <tr>
                   <th className="px-6 sm:px-8 py-4">Mağaza</th>
@@ -188,6 +235,7 @@ export const AdminDashboard = () => {
                   <th className="px-6 py-4">Status</th>
                   <th className="px-6 py-4 text-center">Məhsul Sayı</th>
                   <th className="px-6 py-4 text-right">Ümumi Dəyər</th>
+                  <th className="px-6 sm:px-8 py-4 text-right">Əməliyyat</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
@@ -223,6 +271,21 @@ export const AdminDashboard = () => {
                     </td>
                     <td className="px-6 py-5 text-center font-bold text-gray-900">{store.product_count}</td>
                     <td className="px-6 py-5 text-right font-bold text-gray-900">{store.total_value.toFixed(2)} ₼</td>
+                    <td className="px-6 sm:px-8 py-5 text-right">
+                      {store.status === 'INACTIVE' ? (
+                        <button
+                          type="button"
+                          onClick={() => handleActivateStore(store)}
+                          disabled={activatingId !== null}
+                          className="inline-flex items-center gap-1 min-h-[40px] px-3 py-2 rounded-lg text-xs font-bold bg-green-50 text-green-700 hover:bg-green-100 transition disabled:opacity-50 disabled:cursor-not-allowed"
+                        >
+                          <CheckCircle size={14} />
+                          {activatingId === store.id ? 'Aktivləşdirilir...' : 'Aktivləşdir'}
+                        </button>
+                      ) : (
+                        <span className="text-xs text-gray-300">—</span>
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>

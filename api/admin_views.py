@@ -1,6 +1,7 @@
 from rest_framework import viewsets, permissions, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from django.utils import timezone
 from django.utils.text import slugify
 from django.db.models import Count, Sum
 from apps.stores.models import Store, StoreInvitation, StoreReport
@@ -76,20 +77,34 @@ class AdminStoreStatusToggleView(APIView):
             
         action = request.data.get('action') # 'suspend' or 'activate'
         
+        # Status changes use targeted UPDATEs so a concurrent seller profile edit
+        # (name, phone, ...) is never overwritten by a stale full-model save().
         if action == 'suspend':
             reason = request.data.get('reason', '').strip()
             if not reason:
                 return Response({'error': 'Dondurmaq üçün səbəb qeyd edilməlidir.'}, status=400)
-            store.status = Store.STATUS_SUSPENDED
-            store.suspension_reason = reason
-            store.save()
-            from .admin_views import log_audit
+            Store.objects.filter(pk=store.pk).update(
+                status=Store.STATUS_SUSPENDED, suspension_reason=reason, updated_at=timezone.now(),
+            )
+            store.status, store.suspension_reason = Store.STATUS_SUSPENDED, reason
             log_audit(request.user, 'suspend_store', 'Store', store.id, {'reason': reason})
         elif action == 'activate':
-            store.status = Store.STATUS_ACTIVE
-            store.suspension_reason = ''
-            store.save()
-            from .admin_views import log_audit
+            # Reactivation is only for hidden (INACTIVE) or SUSPENDED stores. INVITED
+            # stores become ACTIVE solely through the invite OTP flow (Founder K2).
+            reactivatable = (Store.STATUS_INACTIVE, Store.STATUS_SUSPENDED)
+            activated = Store.objects.filter(pk=store.pk, status__in=reactivatable).update(
+                status=Store.STATUS_ACTIVE, suspension_reason='', updated_at=timezone.now(),
+            )
+            if activated != 1:
+                current = Store.objects.filter(pk=store.pk).values_list('status', flat=True).first()
+                if current == Store.STATUS_ACTIVE:
+                    msg = 'Mağaza artıq aktivdir.'
+                elif current == Store.STATUS_INVITED:
+                    msg = 'Dəvət edilmiş mağaza yalnız sahibi qeydiyyatı tamamladıqda aktivləşir.'
+                else:
+                    msg = 'Bu statusdakı mağazanı aktivləşdirmək olmaz.'
+                return Response({'error': msg, 'status': current}, status=status.HTTP_409_CONFLICT)
+            store.status, store.suspension_reason = Store.STATUS_ACTIVE, ''
             log_audit(request.user, 'activate_store', 'Store', store.id)
         else:
             return Response({'error': 'Yanlış əməliyyat.'}, status=400)
