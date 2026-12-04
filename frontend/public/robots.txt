@@ -3,8 +3,10 @@ Allow: /
 Disallow: /cart
 Disallow: /login
 Disallow: /register
+Disallow: /forgot-password
 Disallow: /store-register
 Disallow: /profile
+Disallow: /seller
 Disallow: /seller/
 Disallow: /admin
 Disallow: /admin/

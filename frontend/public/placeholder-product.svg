@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="0 0 600 600" role="img" aria-label="AzCloth: şəkil yoxdur">
+  <rect width="600" height="600" fill="#F3EFE8"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M300 236c0-14 11-25 25-25s25 11 25 25c0 12-8 20-19 24l-31 12" stroke="#1A1D26" stroke-opacity="0.35" stroke-width="10"/>
+    <path d="M300 272 196 336c-10 6-6 22 6 22h196c12 0 16-16 6-22L300 272Z" stroke="#F0712C" stroke-width="10"/>
+  </g>
+</svg>

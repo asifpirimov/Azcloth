@@ -4,11 +4,27 @@ import { useAuth } from '../../context/AuthContext';
 import { Store, CheckCircle, AlertCircle, Eye } from 'lucide-react';
 import { OtpStep } from '../../components/OtpStep';
 import { SEO } from '../../components/SEO';
-import { whatsappLink } from '../../config/site';
+import { SupportHelpLink } from '../../components/SupportHelpLink';
 import { WhatsAppCard } from '../../components/WhatsAppCard';
+import { PLACEHOLDER_IMAGE } from '../../utils/url';
+import { parseApiError } from '../../utils/apiErrors';
+
+const INLINE_ERROR_FIELDS = ['username', 'email', 'password', 'whatsapp_number', 'instagram_url'] as const;
+
+const inputClass = (hasError: boolean) =>
+  `w-full bg-gray-50 border rounded-xl px-4 py-3 outline-none transition ${
+    hasError ? 'border-red-400 focus:border-red-500' : 'border-gray-200 focus:border-orange-500'
+  }`;
+
+const FieldError = ({ id, text }: { id: string; text?: string }) =>
+  text ? (
+    <p id={id} className="mt-1.5 text-sm font-medium text-red-600">
+      {text}
+    </p>
+  ) : null;
 
 const ThemePreview = ({ theme, storeName }: { theme: string, storeName: string }) => {
-  const cover = "https://images.unsplash.com/photo-1441986300917-64674bd600d8?auto=format&fit=crop&q=80&w=600";
+  const cover = PLACEHOLDER_IMAGE;
   const logo = "https://ui-avatars.com/api/?name=" + (storeName || 'Mağaza') + "&background=random";
 
   return (
@@ -132,7 +148,7 @@ export const StoreRegister = () => {
   const navigate = useNavigate();
   const { login } = useAuth();
 
-  const [validating, setValidating] = useState(true);
+  const [validating, setValidating] = useState(() => Boolean(token));
   const [valid, setValid] = useState(false);
   const [storeName, setStoreName] = useState('');
   
@@ -150,15 +166,15 @@ export const StoreRegister = () => {
   
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
     if (!token) {
-      setValidating(false);
       return;
     }
 
     // Verify token validity
-    fetch(`${import.meta.env.VITE_API_URL}/api/auth/store-token-verify/?token=${token}`)
+    fetch(`${import.meta.env.VITE_API_URL}/api/auth/store-token-verify/?token=${encodeURIComponent(token)}`)
       .then(res => res.json())
       .then(data => {
         if (data.valid) {
@@ -174,12 +190,20 @@ export const StoreRegister = () => {
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setFormData({ ...formData, [e.target.name]: e.target.value });
+    if (fieldErrors[e.target.name]) {
+      setFieldErrors((prev) => {
+        const next = { ...prev };
+        delete next[e.target.name];
+        return next;
+      });
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
     setError('');
+    setFieldErrors({});
 
     try {
       const res = await fetch(`${import.meta.env.VITE_API_URL}/api/auth/store-register/`, {
@@ -191,15 +215,12 @@ export const StoreRegister = () => {
         })
       });
 
-      const data = await res.json();
-      
+      const data = await res.json().catch(() => ({}));
+
       if (!res.ok) {
-        // Handle DRF validation errors (which are objects)
-        if (typeof data === 'object' && !data.error) {
-          const firstKey = Object.keys(data)[0];
-          throw new Error(`${firstKey}: ${data[firstKey][0]}`);
-        }
-        throw new Error(data.error || 'Qeydiyyat zamanı xəta baş verdi.');
+        const parsed = parseApiError(data, 'Qeydiyyat zamanı xəta baş verdi.', INLINE_ERROR_FIELDS);
+        setFieldErrors(parsed.fields);
+        throw new Error(parsed.message);
       }
 
       setStep('otp');
@@ -260,9 +281,11 @@ export const StoreRegister = () => {
           <Link to="/" className="text-orange-500 font-bold hover:underline mb-4 block">
             Ana səhifəyə qayıt
           </Link>
-          <a href={whatsappLink("Salam, mağaza qeydiyyatı linkim işləmir.")} target="_blank" rel="noopener noreferrer" className="text-sm text-gray-500 hover:text-[#25D366] transition">
-            Link işləmirsə, bizə WhatsApp-da yazın.
-          </a>
+          <SupportHelpLink
+            message="Salam, mağaza qeydiyyatı linkim işləmir."
+            lead="Link işləmirsə"
+            className="text-sm text-gray-500 hover:text-gray-900 transition"
+          />
         </div>
       </div>
     );
@@ -287,12 +310,12 @@ export const StoreRegister = () => {
   }
 
   return (
-    <div className="min-h-screen bg-[#fcfbf8] px-4 py-12 flex justify-center items-center">
+    <div className="min-h-screen bg-[#fcfbf8] px-4 py-6 sm:py-12 flex justify-center items-center">
       <SEO title="Mağaza Qeydiyyatı" noindex={true} />
       <div className="max-w-6xl w-full flex gap-12 items-center">
         
         {/* Left Side: Form */}
-        <div className="bg-white rounded-3xl border border-gray-100 p-10 max-w-xl w-full shadow-xl flex-1">
+        <div className="bg-white rounded-3xl border border-gray-100 p-6 sm:p-10 max-w-xl w-full shadow-xl flex-1">
           <div className="text-center mb-8">
             <div className="w-16 h-16 bg-orange-100 text-orange-500 rounded-full flex items-center justify-center mx-auto mb-6">
               <Store size={32} />
@@ -310,45 +333,65 @@ export const StoreRegister = () => {
           )}
 
           <form onSubmit={handleSubmit} className="flex flex-col gap-5">
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-bold text-gray-500 mb-2 uppercase tracking-wider">İstifadəçi adı</label>
+                <label htmlFor="store-reg-username" className="block text-xs font-bold text-gray-500 mb-2 uppercase tracking-wider">İstifadəçi adı</label>
                 <input
+                  id="store-reg-username"
+                  autoComplete="username"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
                   type="text"
                   name="username"
                   value={formData.username}
                   onChange={handleChange}
-                  className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 outline-none focus:border-orange-500 transition"
+                  aria-invalid={Boolean(fieldErrors.username)}
+                  aria-describedby={fieldErrors.username ? 'store-reg-username-error' : undefined}
+                  className={inputClass(Boolean(fieldErrors.username))}
                   placeholder="zara_baku"
                   required
                 />
+                <FieldError id="store-reg-username-error" text={fieldErrors.username} />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-gray-500 mb-2 uppercase tracking-wider">Şifrə</label>
+                <label htmlFor="store-reg-password" className="block text-xs font-bold text-gray-500 mb-2 uppercase tracking-wider">Şifrə</label>
                 <input
+                  id="store-reg-password"
+                  autoComplete="new-password"
                   type="password"
                   name="password"
                   value={formData.password}
                   onChange={handleChange}
-                  className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 outline-none focus:border-orange-500 transition"
+                  aria-invalid={Boolean(fieldErrors.password)}
+                  aria-describedby={fieldErrors.password ? 'store-reg-password-error' : undefined}
+                  className={inputClass(Boolean(fieldErrors.password))}
                   placeholder="••••••••"
                   required
                 />
+                <FieldError id="store-reg-password-error" text={fieldErrors.password} />
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-gray-500 mb-2 uppercase tracking-wider">E-poçt ünvanı</label>
+              <label htmlFor="store-reg-email" className="block text-xs font-bold text-gray-500 mb-2 uppercase tracking-wider">E-poçt ünvanı</label>
               <input
+                id="store-reg-email"
+                autoComplete="email"
+                inputMode="email"
+                autoCapitalize="none"
                 type="email"
                 name="email"
                 value={formData.email}
                 onChange={handleChange}
-                className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 outline-none focus:border-orange-500 transition"
+                aria-invalid={Boolean(fieldErrors.email)}
+                aria-describedby={fieldErrors.email ? 'store-reg-email-error' : undefined}
+                className={inputClass(Boolean(fieldErrors.email))}
                 placeholder="shop@example.com"
                 required
               />
+              <FieldError id="store-reg-email-error" text={fieldErrors.email} />
             </div>
             
             <div className="relative my-4">
@@ -404,29 +447,44 @@ export const StoreRegister = () => {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-bold text-gray-500 mb-2 uppercase tracking-wider">WhatsApp</label>
+                <label htmlFor="store-reg-whatsapp" className="block text-xs font-bold text-gray-500 mb-2 uppercase tracking-wider">WhatsApp nömrəsi</label>
                 <input
-                  type="text"
+                  id="store-reg-whatsapp"
+                  type="tel"
+                  inputMode="tel"
+                  autoComplete="tel"
                   name="whatsapp_number"
                   value={formData.whatsapp_number}
                   onChange={handleChange}
-                  className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 outline-none focus:border-orange-500 transition"
-                  placeholder="+994501234567"
+                  aria-invalid={Boolean(fieldErrors.whatsapp_number)}
+                  aria-describedby={fieldErrors.whatsapp_number ? 'store-reg-whatsapp-error store-reg-whatsapp-hint' : 'store-reg-whatsapp-hint'}
+                  className={inputClass(Boolean(fieldErrors.whatsapp_number))}
+                  placeholder="050 123 45 67"
                 />
+                <p id="store-reg-whatsapp-hint" className="mt-1.5 text-xs text-gray-500">
+                  Alıcılar sizə bu nömrə ilə WhatsApp-da yazacaq.
+                </p>
+                <FieldError id="store-reg-whatsapp-error" text={fieldErrors.whatsapp_number} />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-gray-500 mb-2 uppercase tracking-wider">Instagram</label>
+                <label htmlFor="store-reg-instagram" className="block text-xs font-bold text-gray-500 mb-2 uppercase tracking-wider">Instagram</label>
                 <input
+                  id="store-reg-instagram"
                   type="url"
+                  inputMode="url"
+                  autoCapitalize="none"
                   name="instagram_url"
                   value={formData.instagram_url}
                   onChange={handleChange}
-                  className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 outline-none focus:border-orange-500 transition"
-                  placeholder="Link"
+                  aria-invalid={Boolean(fieldErrors.instagram_url)}
+                  aria-describedby={fieldErrors.instagram_url ? 'store-reg-instagram-error' : undefined}
+                  className={inputClass(Boolean(fieldErrors.instagram_url))}
+                  placeholder="https://instagram.com/..."
                 />
+                <FieldError id="store-reg-instagram-error" text={fieldErrors.instagram_url} />
               </div>
             </div>
 

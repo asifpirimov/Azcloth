@@ -1,15 +1,16 @@
-import React from 'react';
+import type { ReactNode } from 'react';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import { Navbar } from './components/Navbar';
 import { Footer } from './components/Footer';
-import { FloatingWhatsApp } from './components/FloatingWhatsApp';
 import { Home } from './pages/Home';
+import { CategoryPage } from './pages/CategoryPage';
 import { ProductDetail } from './pages/ProductDetail';
 import { StoreFront } from './pages/StoreFront';
 import { Stores } from './pages/Stores';
 import { Cart } from './pages/Cart';
 import { Login } from './pages/auth/Login';
 import { Register } from './pages/auth/Register';
+import { ForgotPassword } from './pages/auth/ForgotPassword';
 import { Dashboard } from './pages/seller/Dashboard';
 import { Settings } from './pages/seller/Settings';
 import { NotFound } from './pages/NotFound';
@@ -30,49 +31,56 @@ import { CartProvider } from './context/CartContext';
 import { AuthProvider } from './context/AuthContext';
 import { GoogleOAuthProvider } from '@react-oauth/google';
 
-// Real Google Client ID from Google Cloud Console or Env
-const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || "939925788263-keibcueq0hffuno48okn0kd3qjepbk2n.apps.googleusercontent.com";
+const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || '';
+
+const GoogleAuthWrapper = ({ children }: { children: ReactNode }) => {
+  if (!GOOGLE_CLIENT_ID) {
+    return <>{children}</>;
+  }
+  return <GoogleOAuthProvider clientId={GOOGLE_CLIENT_ID}>{children}</GoogleOAuthProvider>;
+};
 
 const App = () => {
   return (
-    <GoogleOAuthProvider clientId={GOOGLE_CLIENT_ID}>
+    <GoogleAuthWrapper>
       <AuthProvider>
         <CartProvider>
           <BrowserRouter>
-          <div className="flex flex-col min-h-screen bg-[#fcfbf8] font-sans">
-            <Navbar />
-            <Routes>
-              <Route path="/" element={<Home />} />
-              <Route path="/product/:slug" element={<ProductDetail />} />
-              <Route path="/store/:slug" element={<StoreFront />} />
-              <Route path="/stores" element={<Stores />} />
-              <Route path="/cart" element={<Cart />} />
-              <Route path="/login" element={<Login />} />
-              <Route path="/register" element={<Register />} />
-              <Route path="/store-register" element={<StoreRegister />} />
-              <Route path="/terms" element={<Terms />} />
-              <Route path="/privacy" element={<Privacy />} />
-              <Route path="/about" element={<About />} />
-              <Route path="/contact" element={<Contact />} />
-              <Route path="/seller-terms" element={<SellerTerms />} />
-              <Route path="/seller/dashboard" element={<Dashboard />} />
-              <Route path="/seller/settings" element={<Settings />} />
-              <Route path="/seller/statistics" element={<Statistics />} />
-              <Route path="/seller/products/new" element={<NewProduct />} />
-              <Route path="/seller/products/:id/edit" element={<EditProduct />} />
-              <Route path="/admin" element={<AdminDashboard />} />
-              <Route path="/admin/invites" element={<Invites />} />
-              <Route path="/admin/reports" element={<AdminReports />} />
-              <Route path="/profile" element={<Profile />} />
-              <Route path="*" element={<NotFound />} />
-            </Routes>
-            <FloatingWhatsApp />
-            <Footer />
-          </div>
-        </BrowserRouter>
-      </CartProvider>
-    </AuthProvider>
-    </GoogleOAuthProvider>
+            <div className="flex flex-col min-h-screen bg-[#fcfbf8] font-sans">
+              <Navbar />
+              <Routes>
+                <Route path="/" element={<Home />} />
+                <Route path="/category/:slug" element={<CategoryPage />} />
+                <Route path="/product/:slug" element={<ProductDetail />} />
+                <Route path="/store/:slug" element={<StoreFront />} />
+                <Route path="/stores" element={<Stores />} />
+                <Route path="/cart" element={<Cart />} />
+                <Route path="/login" element={<Login />} />
+                <Route path="/register" element={<Register />} />
+                <Route path="/forgot-password" element={<ForgotPassword />} />
+                <Route path="/store-register" element={<StoreRegister />} />
+                <Route path="/terms" element={<Terms />} />
+                <Route path="/privacy" element={<Privacy />} />
+                <Route path="/about" element={<About />} />
+                <Route path="/contact" element={<Contact />} />
+                <Route path="/seller-terms" element={<SellerTerms />} />
+                <Route path="/seller/dashboard" element={<Dashboard />} />
+                <Route path="/seller/settings" element={<Settings />} />
+                <Route path="/seller/statistics" element={<Statistics />} />
+                <Route path="/seller/products/new" element={<NewProduct />} />
+                <Route path="/seller/products/:id/edit" element={<EditProduct />} />
+                <Route path="/admin" element={<AdminDashboard />} />
+                <Route path="/admin/invites" element={<Invites />} />
+                <Route path="/admin/reports" element={<AdminReports />} />
+                <Route path="/profile" element={<Profile />} />
+                <Route path="*" element={<NotFound />} />
+              </Routes>
+              <Footer />
+            </div>
+          </BrowserRouter>
+        </CartProvider>
+      </AuthProvider>
+    </GoogleAuthWrapper>
   );
 };
 

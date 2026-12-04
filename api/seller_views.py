@@ -1,19 +1,47 @@
-from rest_framework import viewsets, permissions, status
+import json
+import logging
+
+from django.db import transaction
+from django.db.models import Avg, Count, Sum
+from rest_framework import permissions, status, viewsets
+from rest_framework.decorators import action
+from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from rest_framework.decorators import action
-from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
-from apps.products.models import Product, ProductVariant, ProductImage
-from .serializers import ProductSerializer, ProductVariantSerializer, SellerProductCreateSerializer
-import json
+
+from apps.products.models import Category, Product, ProductImage, ProductReview, ProductVariant
+from apps.stores.models import Store
+from .serializers import (
+    PUBLISH_REQUIRES_IMAGE_MSG,
+    PUBLISH_REQUIRES_PRICED_VARIANT_MSG,
+    ProductSerializer,
+    SellerProductCreateSerializer,
+    SellerStoreUpdateSerializer,
+    StoreSerializer,
+)
+from .validators import (
+    sanitize_spreadsheet_text,
+    validate_image_upload,
+    validate_variant_price,
+    validate_variant_stock,
+    validation_message,
+)
+
+logger = logging.getLogger(__name__)
+
 
 class IsSeller(permissions.BasePermission):
     def has_permission(self, request, view):
         return bool(request.user and request.user.is_authenticated and request.user.role == 'SELLER')
 
+
 class SellerProductViewSet(viewsets.ModelViewSet):
     permission_classes = [IsSeller]
     parser_classes = (MultiPartParser, FormParser, JSONParser)
+    # PUT is disabled: full updates bypassed the validated partial_update path
+    # (slug/status/suspension/publishing checks). Sellers edit via PATCH only.
+    http_method_names = ['get', 'post', 'patch', 'delete', 'head', 'options']
 
     def get_serializer_class(self):
         if self.action in ['create']:
@@ -21,100 +49,215 @@ class SellerProductViewSet(viewsets.ModelViewSet):
         return ProductSerializer
 
     def get_queryset(self):
-        # Only return products belonging to the seller's store (any status)
         user_stores = self.request.user.stores.all()
         if not user_stores.exists():
             return Product.objects.none()
         return Product.objects.filter(store=user_stores.first()).select_related('category', 'store').prefetch_related('variants', 'images', 'reviews')
 
+    def _ensure_store_not_suspended(self, store):
+        if store and store.status == Store.STATUS_SUSPENDED:
+            raise PermissionDenied("Mağazanız dayandırıldığı üçün məhsul əməliyyatları məhdudlaşdırılıb.")
+
+    def create(self, request, *args, **kwargs):
+        # Check suspension before payload validation so a suspended seller always
+        # gets 403, whatever they send.
+        self._ensure_store_not_suspended(request.user.stores.first())
+        return super().create(request, *args, **kwargs)
+
     def perform_create(self, serializer):
-        from rest_framework.exceptions import ValidationError
         store = self.request.user.stores.first()
-        product = serializer.save(store=store, status=Product.STATUS_DRAFT)
-        
-        # Handle additional images
+        if not store:
+            raise ValidationError("Mağaza tapılmadı.")
+        self._ensure_store_not_suspended(store)
+
         additional_images = self.request.FILES.getlist('additional_images')
+        if len(additional_images) > 10:
+            raise ValidationError("Ən fazla 10 əlavə şəkil yüklənə bilər.")
         for img in additional_images:
-            if img.size > 5 * 1024 * 1024:
-                raise ValidationError("Əlavə şəkillərin həcmi 5MB-dan çox ola bilməz.")
-            ProductImage.objects.create(product=product, image=img)
+            validate_image_upload(img, max_mb=5)
+
+        with transaction.atomic():
+            product = serializer.save(store=store)
+            for img in additional_images:
+                ProductImage.objects.create(product=product, image=img)
+
+    def perform_destroy(self, instance):
+        self._ensure_store_not_suspended(instance.store)
+        instance.delete()
 
     def partial_update(self, request, *args, **kwargs):
-        from rest_framework.exceptions import ValidationError
         product = self.get_object()
-        
-        # Update basic fields
-        if 'name' in request.data:
-            product.name = request.data['name']
-        if 'description' in request.data:
-            product.description = request.data['description']
-        if 'status' in request.data:
-            product.status = request.data['status']
-        if 'category_id' in request.data:
-            from apps.products.models import Category
-            cat_id = request.data['category_id']
-            product.category = Category.objects.filter(id=cat_id).first() if cat_id else None
-        if 'main_image' in request.FILES:
-            img = request.FILES['main_image']
-            if img.size > 5 * 1024 * 1024:
-                raise ValidationError("Şəkil həcmi 5MB-dan çox ola bilməz.")
-            product.main_image = img
-        
-        product.save()
+        self._ensure_store_not_suspended(product.store)
 
-        # Handle variants update (JSON string from FormData)
+        has_name_update = 'name' in request.data
+        clean_name = None
+        if has_name_update:
+            raw_name = request.data.get('name')
+            if not isinstance(raw_name, str) or not raw_name.strip():
+                return Response({'error': 'Məhsul adı boş ola bilməz.'}, status=400)
+            clean_name = raw_name.strip()
+            if len(clean_name) > 255:
+                return Response({'error': 'Məhsul adı maksimum 255 simvol ola bilər.'}, status=400)
+
+        has_desc_update = 'description' in request.data
+        clean_desc = ''
+        if has_desc_update:
+            raw_desc = request.data.get('description')
+            clean_desc = '' if raw_desc is None else str(raw_desc)
+
+        # Pre-validate JSON payloads and uploads before mutating DB state
+        variants_data = None
         variants_json = request.data.get('variants')
         if variants_json:
             if isinstance(variants_json, str):
-                variants_data = json.loads(variants_json)
-            else:
+                try:
+                    variants_data = json.loads(variants_json)
+                except (ValueError, TypeError):
+                    return Response({'error': 'Variant məlumatları düzgün JSON formatında deyil.'}, status=400)
+            elif isinstance(variants_json, list):
                 variants_data = variants_json
-            
-            existing_ids = set(product.variants.values_list('id', flat=True))
-            incoming_ids = set()
-
+            else:
+                return Response({'error': 'Variant məlumatları siyahı formatında olmalıdır.'}, status=400)
+            if not isinstance(variants_data, list):
+                return Response({'error': 'Variant məlumatları siyahı formatında olmalıdır.'}, status=400)
+            # Validate every variant's price/stock with the shared rules before
+            # any write; the parsed values are reused below.
             for v in variants_data:
-                v_id = v.get('id')
-                if v_id and int(v_id) in existing_ids:
-                    # Update existing variant
-                    variant = ProductVariant.objects.get(id=v_id)
-                    variant.size = v.get('size', variant.size)
-                    variant.color = v.get('color', variant.color)
-                    variant.price = v.get('price', variant.price)
-                    variant.stock = v.get('stock', variant.stock)
-                    variant.save()
-                    incoming_ids.add(int(v_id))
-                else:
-                    # Create new variant
-                    ProductVariant.objects.create(
-                        product=product,
-                        size=v.get('size', ''),
-                        color=v.get('color', ''),
-                        price=v.get('price', 0),
-                        stock=v.get('stock', 0),
-                    )
+                if not isinstance(v, dict):
+                    return Response({'error': 'Hər bir variant obyekt formatında olmalıdır.'}, status=400)
+                try:
+                    v['_price'] = validate_variant_price(v.get('price', 0), label='Variant qiyməti')
+                    v['_stock'] = validate_variant_stock(v.get('stock', 0), label='Variant stoku')
+                except ValidationError as exc:
+                    return Response({'error': validation_message(exc)}, status=400)
 
-            # Delete variants that were removed
-            to_delete = existing_ids - incoming_ids
-            ProductVariant.objects.filter(id__in=to_delete).delete()
-
-        # Handle delete images
+        delete_ids = None
         delete_images = request.data.get('delete_images')
         if delete_images:
             if isinstance(delete_images, str):
-                delete_ids = json.loads(delete_images)
-            else:
+                try:
+                    delete_ids = json.loads(delete_images)
+                except (ValueError, TypeError):
+                    return Response({'error': 'Silinəcək şəkillərin siyahısı düzgün deyil.'}, status=400)
+            elif isinstance(delete_images, list):
                 delete_ids = delete_images
-            ProductImage.objects.filter(id__in=delete_ids, product=product).delete()
+            else:
+                return Response({'error': 'Silinəcək şəkillərin siyahısı düzgün deyil.'}, status=400)
+            if not isinstance(delete_ids, list):
+                return Response({'error': 'Silinəcək şəkillərin siyahısı düzgün deyil.'}, status=400)
 
-        # Handle new images
+        if 'status' in request.data:
+            new_status = request.data['status']
+            if not isinstance(new_status, str) or new_status not in dict(Product.STATUS_CHOICES):
+                return Response({'error': 'Yanlış məhsul statusu.'}, status=400)
+        final_status = request.data['status'] if 'status' in request.data else product.status
+
+        if 'main_image' in request.FILES:
+            validate_image_upload(request.FILES['main_image'], max_mb=5)
+
         new_images = request.FILES.getlist('new_images')
+        if len(new_images) > 10:
+            raise ValidationError("Ən fazla 10 yeni şəkil yüklənə bilər.")
         for img in new_images:
-            if img.size > 5 * 1024 * 1024:
-                raise ValidationError("Əlavə şəkillərin həcmi 5MB-dan çox ola bilməz.")
-            ProductImage.objects.create(product=product, image=img)
+            validate_image_upload(img, max_mb=5)
 
-        # Return updated product
+        # Publishing rules apply to the state the product will have after this PATCH.
+        if final_status == Product.STATUS_PUBLISHED:
+            will_have_image = 'main_image' in request.FILES or bool(product.main_image)
+            if not will_have_image:
+                return Response({'error': PUBLISH_REQUIRES_IMAGE_MSG}, status=400)
+            if variants_data is not None:
+                # Every incoming variant was checked above to be priced > 0, and
+                # variants missing from the list are deleted.
+                will_have_priced_variant = len(variants_data) > 0
+            else:
+                will_have_priced_variant = product.has_publishable_variant()
+            if not will_have_priced_variant:
+                return Response({'error': PUBLISH_REQUIRES_PRICED_VARIANT_MSG}, status=400)
+
+        has_category_update = 'category_id' in request.data
+        category_obj = None
+        if has_category_update:
+            cat_id = request.data['category_id']
+            if cat_id not in (None, ''):
+                try:
+                    category_obj = Category.objects.filter(id=int(cat_id)).first()
+                except (ValueError, TypeError):
+                    return Response({'error': 'Yanlış kateqoriya ID-si.'}, status=400)
+
+        with transaction.atomic():
+            if has_name_update:
+                product.name = clean_name
+            if has_desc_update:
+                product.description = clean_desc
+            if 'status' in request.data:
+                product.status = request.data['status']
+            if has_category_update:
+                product.category = category_obj
+            if 'main_image' in request.FILES:
+                product.main_image = request.FILES['main_image']
+
+            product.save()
+
+            if variants_data is not None:
+                existing_ids = set(product.variants.values_list('id', flat=True))
+                incoming_ids = set()
+
+                for v in variants_data:
+                    # Already validated before the transaction.
+                    price_val = v['_price']
+                    stock_val = v['_stock']
+
+                    v_id = v.get('id')
+                    is_existing = v_id is not None and str(v_id).isdigit() and int(v_id) in existing_ids
+
+                    if is_existing:
+                        variant = ProductVariant.objects.get(id=int(v_id), product=product)
+                        raw_size = v.get('size', variant.size) if 'size' in v else variant.size
+                        raw_color = v.get('color', variant.color) if 'color' in v else variant.color
+                    else:
+                        variant = None
+                        raw_size = v.get('size', '')
+                        raw_color = v.get('color', '')
+
+                    clean_size = '' if raw_size is None else str(raw_size).strip()
+                    clean_color = '' if raw_color is None else str(raw_color).strip()
+                    if len(clean_size) > 50:
+                        raise ValidationError("Ölçü maksimum 50 simvol ola bilər.")
+                    if len(clean_color) > 50:
+                        raise ValidationError("Rəng maksimum 50 simvol ola bilər.")
+
+                    if is_existing and variant is not None:
+                        variant.size = clean_size
+                        variant.color = clean_color
+                        variant.price = price_val
+                        variant.stock = stock_val
+                        variant.save()
+                        incoming_ids.add(int(v_id))
+                    else:
+                        ProductVariant.objects.create(
+                            product=product,
+                            size=clean_size,
+                            color=clean_color,
+                            price=price_val,
+                            stock=stock_val,
+                        )
+
+                to_delete = existing_ids - incoming_ids
+                if to_delete:
+                    ProductVariant.objects.filter(id__in=to_delete, product=product).delete()
+
+            if delete_ids is not None:
+                clean_ids = [int(i) for i in delete_ids if str(i).isdigit()]
+                if clean_ids:
+                    ProductImage.objects.filter(id__in=clean_ids, product=product).delete()
+
+            for img in new_images:
+                ProductImage.objects.create(product=product, image=img)
+
+        # Re-fetch so the response reflects the updated variants/images instead
+        # of the prefetch cache taken by get_object() before the update.
+        product = self.get_queryset().get(pk=product.pk)
         serializer = ProductSerializer(product)
         return Response(serializer.data)
 
@@ -122,49 +265,66 @@ class SellerProductViewSet(viewsets.ModelViewSet):
     def bulk_import(self, request):
         if 'file' not in request.FILES:
             return Response({"error": "Fayl təqdim edilməyib."}, status=400)
-            
+
         file = request.FILES['file']
-        if not file.name.endswith('.xlsx'):
+        if not file.name.lower().endswith('.xlsx'):
             return Response({"error": "Yalnız Excel (.xlsx) faylları qəbul edilir."}, status=400)
-            
+
+        if file.size > 5 * 1024 * 1024:
+            return Response({"error": "Excel faylının həcmi 5MB-dan çox ola bilməz."}, status=400)
+
         store = request.user.stores.first()
         if not store:
             return Response({"error": "Mağaza tapılmadı."}, status=404)
-            
+        self._ensure_store_not_suspended(store)
+
         try:
             import pandas as pd
-            from django.db import transaction
+
             df = pd.read_excel(file)
-            
-            # Required columns: Name, Description, Category, ImageURL, Size, Color, Stock, Price
+
+            if len(df) > 1000:
+                return Response({"error": "Bir dəfəyə maksimum 1000 sətir yükləmək mümkündür."}, status=400)
+
             required_cols = ['Name', 'Category', 'Size', 'Stock', 'Price']
             for col in required_cols:
                 if col not in df.columns:
                     return Response({"error": f"Məcburi sütun çatışmır: {col}"}, status=400)
-            
-            from apps.products.models import Category
-            
-            products_created = 0
-            variants_created = 0
-            
-            # Group by Name to create one Product for multiple variants
-            grouped = df.groupby('Name')
-            
-            # Validate Size column is not purely numeric
+
+            parsed_rows = {}
             for idx, row in df.iterrows():
+                row_num = idx + 2
+                raw_name = row.get('Name')
+                if pd.isna(raw_name) or not str(raw_name).strip():
+                    return Response({"error": f"Sətir {row_num}: Məhsul adı boş ola bilməz."}, status=400)
+
                 if pd.notna(row.get('Size')):
                     size_val = str(row['Size']).strip()
                     if size_val.endswith('.0'):
                         size_val = size_val[:-2]
                     if size_val.isdigit():
-                        return Response({
-                            "error": f"Sətir {idx+2}: Ölçü (Size) sütununda yalnız rəqəm (məs: {size_val}) ola bilməz. Ölçülər hərf formatında olmalıdır (məs: S, M, L, XL, One Size)."
-                        }, status=400)
-            
+                        numeric_size = int(size_val)
+                        if not (36 <= numeric_size <= 48):
+                            return Response({
+                                "error": f"Sətir {row_num}: Rəqəm ölçüləri yalnız 36–48 aralığında ola bilər (məs: 38, 40, 42) və ya hərf formatında olmalıdır (S, M, L, XL, One Size)."
+                            }, status=400)
+
+                raw_price = row.get('Price')
+                raw_stock = row.get('Stock')
+                if pd.isna(raw_price) or pd.isna(raw_stock):
+                    return Response({"error": f"Sətir {row_num}: Qiymət və Stok boş ola bilməz."}, status=400)
+                try:
+                    # Same Decimal rules as create/PATCH; no float rounding.
+                    parsed_rows[idx] = (validate_variant_price(raw_price), validate_variant_stock(raw_stock))
+                except ValidationError as exc:
+                    return Response({"error": f"Sətir {row_num}: {validation_message(exc)}"}, status=400)
+
+            products_created = 0
+            variants_created = 0
+            grouped = df.groupby('Name')
+
             with transaction.atomic():
-                product_objects = []
                 variant_objects = []
-                
                 category_map = {c.name.lower(): c for c in Category.objects.all()}
                 fallback_category = category_map.get('digər')
 
@@ -172,37 +332,48 @@ class SellerProductViewSet(viewsets.ModelViewSet):
                     first_row = group.iloc[0]
                     cat_name = str(first_row.get('Category', '')).strip().lower()
                     category = category_map.get(cat_name) or fallback_category
-                        
-                    # Create Product
+
+                    clean_name = sanitize_spreadsheet_text(name)
+                    clean_desc = sanitize_spreadsheet_text(first_row.get('Description', '')) if pd.notna(first_row.get('Description')) else ''
+
                     product = Product(
                         store=store,
-                        name=str(name).strip(),
-                        description=str(first_row.get('Description', '')).strip() if pd.notna(first_row.get('Description')) else '',
+                        name=clean_name,
+                        description=clean_desc,
                         category=category,
-                        status=Product.STATUS_DRAFT
+                        status=Product.STATUS_DRAFT,
                     )
-                    product.save() # Need ID for variants, so we save one by one. Still within a transaction!
+                    product.save_with_unique_slug()
                     products_created += 1
-                    
-                    # Create Variants
-                    for _, row in group.iterrows():
+
+                    for row_idx, row in group.iterrows():
+                        raw_size = str(row['Size']).strip() if pd.notna(row['Size']) else 'Standart'
+                        if raw_size.endswith('.0') and raw_size[:-2].isdigit():
+                            raw_size = raw_size[:-2]
+                        clean_size = sanitize_spreadsheet_text(raw_size)
+                        clean_color = sanitize_spreadsheet_text(row.get('Color', '')) if pd.notna(row.get('Color')) else ''
+
                         variant_objects.append(ProductVariant(
                             product=product,
-                            size=str(row['Size']).strip() if pd.notna(row['Size']) else 'Standart',
-                            color=str(row.get('Color', '')).strip() if pd.notna(row.get('Color')) else '',
-                            stock=int(row['Stock']) if pd.notna(row['Stock']) else 0,
-                            price=float(row['Price']) if pd.notna(row['Price']) else 0.0
+                            size=clean_size,
+                            color=clean_color,
+                            stock=parsed_rows[row_idx][1],
+                            price=parsed_rows[row_idx][0],
                         ))
                         variants_created += 1
-                
+
                 ProductVariant.objects.bulk_create(variant_objects)
-            
+
             return Response({
                 "message": f"Toplu əlavə tamamlandı. {products_created} məhsul və {variants_created} variant yaradıldı."
             })
-            
-        except Exception as e:
-            return Response({"error": str(e)}, status=400)
+
+        except Exception:
+            logger.exception('Bulk import failed for store %s', store.id)
+            return Response({
+                "error": "Excel faylı emal edilərkən xəta baş verdi. Zəhmət olmasa şablon formatını yoxlayın."
+            }, status=400)
+
 
 class SellerStoreView(APIView):
     permission_classes = [IsSeller]
@@ -212,76 +383,84 @@ class SellerStoreView(APIView):
         store = request.user.stores.first()
         if not store:
             return Response({"error": "Mağaza tapılmadı"}, status=404)
-        from .serializers import StoreSerializer
-        serializer = StoreSerializer(store)
+        serializer = StoreSerializer(store, context={'request': request})
         return Response(serializer.data)
 
     def patch(self, request):
         store = request.user.stores.first()
         if not store:
             return Response({"error": "Mağaza tapılmadı"}, status=404)
-        
-        # Check if they want to change status
+
+        if store.status in [Store.STATUS_SUSPENDED, Store.STATUS_INVITED]:
+            return Response(
+                {"error": "Dayandırılmış və ya aktivləşdirilməmiş mağazada dəyişiklik etmək olmaz."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
         status_update = request.data.get('status')
-        if status_update:
-            if status_update in ['INACTIVE', 'SUSPENDED']:
-                store.status = 'INACTIVE'
-                store.save()
-                return Response({"message": "Mağaza deaktiv edildi."})
-            elif status_update == 'ACTIVE':
-                store.status = 'ACTIVE'
-                store.save()
-                return Response({"message": "Mağaza aktiv edildi."})
-            
-        # Update other fields
-        if 'name' in request.data:
-            store.name = request.data['name']
-        if 'description' in request.data:
-            store.description = request.data['description']
-        if 'whatsapp_number' in request.data:
-            store.whatsapp_number = request.data['whatsapp_number']
-        if 'instagram_url' in request.data:
-            store.instagram_url = request.data['instagram_url']
-        if 'theme' in request.data:
-            store.theme = request.data['theme']
-        
+        if status_update is not None:
+            if status_update not in [Store.STATUS_ACTIVE, Store.STATUS_INACTIVE]:
+                return Response(
+                    {"error": "Satıcı mağaza statusunu yalnız ACTIVE və ya INACTIVE edə bilər."},
+                    status=400,
+                )
+            store.status = status_update
+            store.save(update_fields=['status', 'updated_at'])
+            msg = "Mağaza deaktiv edildi." if status_update == Store.STATUS_INACTIVE else "Mağaza aktiv edildi."
+            return Response({"message": msg, "status": store.status})
+
+        # Validate uploads first, keeping the established image checks/messages.
+        image_updates = {}
         if 'logo' in request.FILES:
-            store.logo = request.FILES['logo']
+            validate_image_upload(request.FILES['logo'], max_mb=5)
+            image_updates['logo'] = request.FILES['logo']
         if 'cover_image' in request.FILES:
-            store.cover_image = request.FILES['cover_image']
-            
-        store.save()
-        from .serializers import StoreSerializer
-        return Response(StoreSerializer(store).data)
+            validate_image_upload(request.FILES['cover_image'], max_mb=5)
+            image_updates['cover_image'] = request.FILES['cover_image']
+
+        text_fields = {
+            key: request.data.get(key)
+            for key in SellerStoreUpdateSerializer.Meta.fields
+            if key in request.data
+        }
+        serializer = SellerStoreUpdateSerializer(store, data=text_fields, partial=True)
+        serializer.is_valid(raise_exception=True)
+        store = serializer.save(**image_updates)
+        return Response(StoreSerializer(store, context={'request': request}).data)
+
 
 class SellerStatisticsView(APIView):
     permission_classes = [IsSeller]
-    
+
     def get(self, request):
         store = request.user.stores.first()
         if not store:
             return Response({"error": "Mağaza tapılmadı"}, status=404)
-            
-        from django.db.models import Sum, Count, Avg
-        from apps.products.models import Product
-        
+
         products = Product.objects.filter(store=store)
-        
         total_products = products.count()
         active_products = products.filter(status=Product.STATUS_PUBLISHED).count()
-        
-        stats = products.aggregate(
+
+        # Product counters and review aggregates are computed separately: joining
+        # reviews into the product aggregate would repeat each product row once
+        # per review and inflate the view/click sums.
+        product_stats = products.aggregate(
             total_views=Sum('views_count'),
             total_whatsapp_clicks=Sum('whatsapp_clicks'),
-            total_reviews=Count('reviews'),
-            avg_rating=Avg('reviews__rating')
         )
-        
+        review_stats = ProductReview.objects.filter(
+            product__store=store,
+            status=ProductReview.STATUS_VISIBLE,
+        ).aggregate(
+            total_reviews=Count('id'),
+            avg_rating=Avg('rating'),
+        )
+
         return Response({
             'total_products': total_products,
             'active_products': active_products,
-            'total_views': stats['total_views'] or 0,
-            'total_whatsapp_clicks': stats['total_whatsapp_clicks'] or 0,
-            'total_reviews': stats['total_reviews'] or 0,
-            'avg_rating': round(stats['avg_rating'] or 0, 1)
+            'total_views': product_stats['total_views'] or 0,
+            'total_whatsapp_clicks': product_stats['total_whatsapp_clicks'] or 0,
+            'total_reviews': review_stats['total_reviews'] or 0,
+            'avg_rating': round(review_stats['avg_rating'] or 0, 1),
         })

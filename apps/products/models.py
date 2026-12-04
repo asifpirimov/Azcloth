@@ -13,6 +13,12 @@ class Category(models.Model):
     class Meta:
         verbose_name_plural = 'Categories'
 
+AZ_TRANSLITERATION = str.maketrans({
+    'ə': 'e', 'Ə': 'E', 'ı': 'i', 'İ': 'I', 'ö': 'o', 'Ö': 'O',
+    'ü': 'u', 'Ü': 'U', 'ç': 'c', 'Ç': 'C', 'ş': 's', 'Ş': 'S', 'ğ': 'g', 'Ğ': 'G',
+})
+
+
 class Product(models.Model):
     STATUS_DRAFT = 'DRAFT'
     STATUS_PUBLISHED = 'PUBLISHED'
@@ -26,7 +32,8 @@ class Product(models.Model):
 
     store = models.ForeignKey(Store, on_delete=models.CASCADE, related_name='products')
     name = models.CharField(max_length=255)
-    slug = models.SlugField(max_length=255)
+    # Globally unique: public product URLs are /products/<slug>/ without a store prefix.
+    slug = models.SlugField(max_length=255, unique=True)
     description = models.TextField(blank=True)
     category = models.ForeignKey(Category, on_delete=models.SET_NULL, null=True, blank=True, related_name='products')
     brand = models.CharField(max_length=255, blank=True)
@@ -39,27 +46,90 @@ class Product(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
-    class Meta:
-        unique_together = ('store', 'slug')
-
     def __str__(self):
         return self.name
+
+    @staticmethod
+    def slugify_name(name):
+        """ASCII slug with Azerbaijani letters transliterated ("Qırmızı Şərf" -> "qirmizi-serf")."""
+        from django.utils.text import slugify
+        text = str(name or '').translate(AZ_TRANSLITERATION)
+        # Leave room for a "-<suffix>" inside max_length=255.
+        return slugify(text)[:240].strip('-')
+
+    @classmethod
+    def random_slug(cls, name):
+        """Base slug (or "product") plus a short random suffix."""
+        import uuid
+        base_slug = cls.slugify_name(name) or 'product'
+        return f"{base_slug}-{uuid.uuid4().hex[:6]}"
+
+    @classmethod
+    def generate_unique_slug(cls, name):
+        """Return a slug for ``name`` that no other product uses (any store)."""
+        base_slug = cls.slugify_name(name)
+        if not base_slug:
+            # Names with no usable characters: random suffix, not product-N probing.
+            slug = cls.random_slug(name)
+            while cls.objects.filter(slug=slug).exists():
+                slug = cls.random_slug(name)
+            return slug
+        slug = base_slug
+        counter = 1
+        while cls.objects.filter(slug=slug).exists():
+            slug = f"{base_slug}-{counter}"
+            counter += 1
+        return slug
+
+    def save_with_unique_slug(self, attempts=3):
+        """
+        Insert a new product with a globally unique slug.
+
+        generate_unique_slug() checks before inserting, so two concurrent creates
+        can still pick the same slug; on IntegrityError retry with a random
+        suffix inside a savepoint (up to ``attempts`` tries).
+        """
+        from django.db import IntegrityError, transaction
+        self.slug = self.slug or self.generate_unique_slug(self.name)
+        for attempt in range(attempts):
+            try:
+                with transaction.atomic():
+                    self.save(force_insert=True)
+                return self
+            except IntegrityError:
+                if attempt == attempts - 1 or Product.objects.filter(slug=self.slug).count() == 0:
+                    raise
+                self.pk = None
+                self.slug = self.random_slug(self.name)
+                # The image was already processed and stored on the first try.
+                self._skip_image_processing = True
+        return self
+
+    def has_publishable_variant(self):
+        """At least one variant priced above zero."""
+        return self.variants.filter(price__gt=0).exists()
         
     def save(self, *args, **kwargs):
         if not self.slug:
-            from django.utils.text import slugify
-            import uuid
-            base_slug = slugify(self.name)
-            self.slug = f"{base_slug}-{uuid.uuid4().hex[:6]}"
-            
-        # Allow resizing if new or main_image changed
-        if self.pk:
-            old_obj = Product.objects.get(pk=self.pk)
-            if old_obj.main_image != self.main_image:
-                resize_image(self.main_image)
-        else:
-            if self.main_image:
-                resize_image(self.main_image)
+            candidate = self.random_slug(self.name)
+            while Product.objects.filter(slug=candidate).exists():
+                candidate = self.random_slug(self.name)
+            self.slug = candidate
+
+        update_fields = kwargs.get('update_fields')
+        should_check_image = (
+            (update_fields is None or 'main_image' in update_fields)
+            and not getattr(self, '_skip_image_processing', False)
+        )
+        if should_check_image:
+            # Allow resizing if new or main_image changed
+            if self.pk:
+                old_obj = Product.objects.filter(pk=self.pk).only('main_image').first()
+                if old_obj and old_obj.main_image != self.main_image and self.main_image:
+                    resize_image(self.main_image)
+            else:
+                if self.main_image:
+                    resize_image(self.main_image)
         super().save(*args, **kwargs)
     
     @property
@@ -89,8 +159,8 @@ def resize_image(image_field, max_width=1200):
     
     # Always compress/convert to JPEG or optimize
     output = BytesIO()
-    # Convert RGBA to RGB if necessary for JPEG
-    if img.mode in ("RGBA", "P"):
+    # Convert RGBA/LA/P to RGB if necessary for JPEG
+    if img.mode in ("RGBA", "LA", "P"):
         img = img.convert("RGB")
         
     img.save(output, format='JPEG', quality=85, optimize=True)

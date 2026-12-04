@@ -5,7 +5,14 @@ interface WhatsAppCardProps {
   message?: string;
 }
 
+/**
+ * AzCloth *support* WhatsApp card. Renders nothing while no official support
+ * number is configured (see hasSupportWhatsApp in config/site.ts).
+ */
 export const WhatsAppCard = ({ message }: WhatsAppCardProps) => {
+  const href = whatsappLink(message);
+  if (!href) return null;
+
   return (
     <div className="bg-white p-8 rounded-3xl shadow-sm border border-gray-100 relative overflow-hidden group">
       {/* Accent Top Border */}
@@ -24,7 +31,7 @@ export const WhatsAppCard = ({ message }: WhatsAppCardProps) => {
           </p>
           
           <a
-            href={whatsappLink(message)}
+            href={href}
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex items-center justify-center gap-2 bg-[#25D366] text-white font-bold py-3 px-5 sm:px-8 rounded-xl hover:bg-[#1ebd59] transition-colors"

@@ -174,7 +174,7 @@ class AdminProductReportActionView(APIView):
     permission_classes = [IsAdmin]
 
     def get(self, request):
-        reports = ProductReport.objects.select_related('product', 'reporter').all()
+        reports = ProductReport.objects.select_related('product', 'product__store', 'reporter').all()
         from api.serializers import ProductReportSerializer
         return Response(ProductReportSerializer(reports, many=True).data)
 
@@ -198,5 +198,31 @@ class AdminProductReportActionView(APIView):
             report.save()
             log_audit(request.user, 'resolve_report', 'ProductReport', report.id)
             return Response({'message': 'Şikayət həll edildi.'})
+        else:
+            return Response({'error': 'Yanlış əməliyyat.'}, status=400)
+
+
+class AdminStoreReportActionView(APIView):
+    permission_classes = [IsAdmin]
+
+    def post(self, request, pk):
+        report = StoreReport.objects.filter(id=pk).first()
+        if not report:
+            return Response({'error': 'Şikayət tapılmadı.'}, status=404)
+
+        action = request.data.get('action')  # 'review' or 'resolve'
+        if action == 'review':
+            from django.utils import timezone
+            report.status = StoreReport.STATUS_UNDER_REVIEW
+            report.reviewed_at = timezone.now()
+            report.save(update_fields=['status', 'reviewed_at'])
+            log_audit(request.user, 'review_store_report', 'StoreReport', report.id)
+            return Response({'message': 'Şikayət baxışa götürüldü.', 'status': report.status})
+        elif action == 'resolve':
+            report.status = StoreReport.STATUS_RESOLVED
+            report.resolved_by = request.user
+            report.save(update_fields=['status', 'resolved_by'])
+            log_audit(request.user, 'resolve_store_report', 'StoreReport', report.id)
+            return Response({'message': 'Şikayət həll edildi.', 'status': report.status})
         else:
             return Response({'error': 'Yanlış əməliyyat.'}, status=400)

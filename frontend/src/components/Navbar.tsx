@@ -1,5 +1,5 @@
-import { Search, ShoppingBag, User, Box, Menu, X } from 'lucide-react';
-import React, { useState } from 'react';
+import { ShoppingBag, User, Menu, X } from 'lucide-react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
@@ -10,32 +10,32 @@ export const Navbar = () => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const profileHref = isAuthenticated ? '/profile' : '/login';
+  const showCart = !isAuthenticated || user?.role === 'BUYER';
 
   return (
     <>
       <nav className="flex items-center justify-between px-4 md:px-12 py-4 md:py-6 bg-[#fcfbf8] sticky top-0 z-50 shadow-sm border-b border-gray-100">
         <div className="flex items-center gap-4 md:gap-8">
-          <button 
-            className="md:hidden text-gray-900" 
+          <button
+            className="md:hidden text-gray-900"
+            aria-label="Menyunu aç"
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
           >
             {mobileMenuOpen ? <X size={24} /> : <Menu size={24} />}
           </button>
-          
+
           <Link to="/">
             <img src="/logo.svg" alt="AzCloth" className="h-7 md:h-8" />
           </Link>
-          
+
           <div className="hidden md:flex gap-6 text-sm font-medium text-gray-500">
             <Link to="/" className="text-gray-900 hover:text-orange-500 transition">Kəşf et</Link>
             <Link to="/stores" className="hover:text-orange-500 transition">Mağazalar</Link>
           </div>
-          
         </div>
-        
+
         <div className="flex items-center gap-4 md:gap-6 text-gray-600">
-          
-          {(!isAuthenticated || user?.role === 'BUYER') && (
+          {showCart && (
             <Link to="/cart" className="relative bg-orange-500 text-white p-2 md:p-2.5 rounded-full cursor-pointer hover:bg-orange-600 shadow-sm shadow-orange-200">
               <ShoppingBag size={18} className="md:w-5 md:h-5" />
               {cartCount > 0 && (
@@ -45,7 +45,7 @@ export const Navbar = () => {
               )}
             </Link>
           )}
-          
+
           <Link to={profileHref} className="relative border border-gray-200 rounded-full p-2 flex items-center justify-center w-8 h-8 md:w-10 md:h-10 cursor-pointer hover:bg-gray-50">
             {isAuthenticated && user?.username ? (
               <span className="text-[10px] md:text-xs font-bold text-gray-900 uppercase">
@@ -67,13 +67,13 @@ export const Navbar = () => {
           <Link to="/stores" onClick={() => setMobileMenuOpen(false)} className="text-xl font-bold text-gray-900 border-b border-gray-100 pb-4">
             Mağazalar
           </Link>
-          
-          
 
           <div className="mt-auto pb-8 flex gap-4">
-            <Link to="/cart" onClick={() => setMobileMenuOpen(false)} className="flex-1 bg-orange-500 text-white py-4 rounded-full font-bold flex justify-center items-center gap-2">
-              <ShoppingBag size={20} /> Səbət
-            </Link>
+            {showCart && (
+              <Link to="/cart" onClick={() => setMobileMenuOpen(false)} className="flex-1 bg-orange-500 text-white py-4 rounded-full font-bold flex justify-center items-center gap-2">
+                <ShoppingBag size={20} /> Səbət
+              </Link>
+            )}
             <Link to={profileHref} onClick={() => setMobileMenuOpen(false)} className="flex-1 bg-gray-900 text-white py-4 rounded-full font-bold flex justify-center items-center gap-2">
               <User size={20} /> Profil
             </Link>

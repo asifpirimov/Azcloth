@@ -1,4 +1,5 @@
 from rest_framework import generics
+from rest_framework.parsers import JSONParser
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -10,6 +11,7 @@ from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 
 from django.conf import settings
 
+import ipaddress
 import secrets
 import hashlib
 import logging
@@ -35,21 +37,43 @@ def _make_otp() -> str:
     return f"{secrets.randbelow(1_000_000):06d}"
 
 
+def _valid_ip(value: str):
+    """Return the normalized IP string, or None if `value` is not an IP address."""
+    try:
+        return str(ipaddress.ip_address(value.strip()))
+    except ValueError:
+        return None
+
+
 def _get_client_ip(request) -> str:
     """
-    Derive the real client IP behind Render's reverse proxy.
+    Derive the real client IP behind settings.NUM_PROXIES trusted proxies.
 
-    Render sets X-Forwarded-For: <client>, <proxy1>, ...
-    We take the first (leftmost) address, which is the originating client IP.
-    This value is used only for soft rate-limiting, not authentication.
-    A shared or proxy IP will not lock out all users because:
-    - The per-email 60-second cooldown is the primary control.
-    - The per-IP limit (20 per 10 min) is intentionally generous.
+    Every proxy APPENDS the address it received the request from to
+    X-Forwarded-For, so behind N trusted proxies the real client IP is the
+    N-th entry from the RIGHT. Entries further left are client-controlled
+    (anyone can send their own X-Forwarded-For) and are never used.
+
+    Falls back to REMOTE_ADDR when NUM_PROXIES is 0, when the header has fewer
+    than N entries, or when the chosen entry is not a valid IP address.
+
+    Used for rate limiting and view/click dedup only, never for authentication.
     """
-    x_forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR', '')
-    if x_forwarded_for:
-        return x_forwarded_for.split(',')[0].strip()
-    return request.META.get('REMOTE_ADDR', '0.0.0.0')
+    remote_addr = _valid_ip(request.META.get('REMOTE_ADDR') or '') or '0.0.0.0'
+
+    num_proxies = max(0, int(getattr(settings, 'NUM_PROXIES', 1)))
+    if num_proxies == 0:
+        return remote_addr
+
+    x_forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR') or ''
+    if not x_forwarded_for.strip():
+        return remote_addr
+
+    entries = x_forwarded_for.split(',')
+    if len(entries) < num_proxies:
+        return remote_addr
+
+    return _valid_ip(entries[-num_proxies]) or remote_addr
 
 
 def _rate_limit_check(email: str, request) -> tuple:
@@ -94,7 +118,30 @@ def _rate_limit_record(email: str, request) -> None:
     cache.set(ip_key, ip_count + 1, timeout=600)
 
 
-def _send_otp_email(user_username: str, user_email: str, otp: str, subject: str) -> None:
+def _verify_rate_limit_check(email: str, request, prefix: str = 'otp_ver') -> tuple:
+    """Block repeated OTP verification attempts (10 attempts per 10 min per email+IP)."""
+    from django.core.cache import cache
+
+    email_norm = (email or '').strip().lower()
+    ip = _get_client_ip(request)
+    key = f"{prefix}_" + hashlib.sha256(f"{email_norm}:{ip}".encode()).hexdigest()[:24]
+    attempts = cache.get(key, 0)
+    if attempts >= 10:
+        return True, 600
+    return False, 0
+
+
+def _verify_rate_limit_record(email: str, request, prefix: str = 'otp_ver') -> None:
+    from django.core.cache import cache
+
+    email_norm = (email or '').strip().lower()
+    ip = _get_client_ip(request)
+    key = f"{prefix}_" + hashlib.sha256(f"{email_norm}:{ip}".encode()).hexdigest()[:24]
+    attempts = cache.get(key, 0)
+    cache.set(key, attempts + 1, timeout=600)
+
+
+def _send_otp_email(user_username: str, user_email: str, otp: str, subject: str, intro_line: str = None) -> None:
     """
     Send OTP email via Anymail/Resend (HTTPS, port 443).
     Raises AnymailError or requests.Timeout on failure.
@@ -104,10 +151,12 @@ def _send_otp_email(user_username: str, user_email: str, otp: str, subject: str)
 
     safe_username = html_escape(user_username)
     safe_otp = html_escape(otp)
+    prompt_text = intro_line or 'Sizin e-poçt təsdiqləmə kodunuz:'
+    safe_prompt = html_escape(prompt_text)
 
     text_body = (
         f"Salam {user_username},\n\n"
-        f"Sizin e-poçt təsdiqləmə kodunuz: {otp}\n\n"
+        f"{prompt_text} {otp}\n\n"
         "Bu kod 10 dəqiqə ərzində etibarlıdır.\n\n"
         "Əgər bu sorğunu siz göndərməmişsinizsə, bu e-poçtu nəzərə almayın.\n\n"
         "AzCloth\nhttps://www.azcloth.store"
@@ -116,7 +165,7 @@ def _send_otp_email(user_username: str, user_email: str, otp: str, subject: str)
     html_body = (
         '<div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:24px;">'
         f'<h1 style="font-size:18px;color:#111;">Salam {safe_username},</h1>'
-        '<p style="color:#444;">Sizin e-poçt t&#601;sdiqləmə kodunuz:</p>'
+        f'<p style="color:#444;">{safe_prompt}</p>'
         f'<div style="font-size:36px;font-weight:bold;letter-spacing:8px;color:#f97316;'
         f'background:#fff7ed;border-radius:8px;padding:16px;text-align:center;'
         f'margin:16px 0;">{safe_otp}</div>'
@@ -155,7 +204,8 @@ def set_auth_cookies(response, refresh):
         expires=settings.SIMPLE_JWT.get('ACCESS_TOKEN_LIFETIME'),
         secure=settings.SIMPLE_JWT.get('AUTH_COOKIE_SECURE', False),
         httponly=settings.SIMPLE_JWT.get('AUTH_COOKIE_HTTP_ONLY', True),
-        samesite=settings.SIMPLE_JWT.get('AUTH_COOKIE_SAMESITE', 'Lax')
+        samesite=settings.SIMPLE_JWT.get('AUTH_COOKIE_SAMESITE', 'Lax'),
+        path='/',
     )
     response.set_cookie(
         key=settings.SIMPLE_JWT.get('AUTH_COOKIE_REFRESH', 'refresh_token'),
@@ -163,7 +213,8 @@ def set_auth_cookies(response, refresh):
         expires=settings.SIMPLE_JWT.get('REFRESH_TOKEN_LIFETIME'),
         secure=settings.SIMPLE_JWT.get('AUTH_COOKIE_SECURE', False),
         httponly=settings.SIMPLE_JWT.get('AUTH_COOKIE_HTTP_ONLY', True),
-        samesite=settings.SIMPLE_JWT.get('AUTH_COOKIE_SAMESITE', 'Lax')
+        samesite=settings.SIMPLE_JWT.get('AUTH_COOKIE_SAMESITE', 'Lax'),
+        path='/',
     )
     return response
 
@@ -182,8 +233,16 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
         return data
 
 
+# Login-CSRF hardening: endpoints that SET auth cookies accept JSON bodies only.
+# A cross-site HTML form can only send form-encoded/multipart bodies (-> 415),
+# and a cross-site JSON fetch needs a CORS preflight, which the allow-list
+# rejects. The SPA already sends JSON. See docs/security/B1_CSRF_SECURITY_REVIEW.md (F1).
+COOKIE_SETTING_PARSERS = [JSONParser]
+
+
 class CustomTokenObtainPairView(TokenObtainPairView):
     serializer_class = CustomTokenObtainPairSerializer
+    parser_classes = COOKIE_SETTING_PARSERS
 
     def post(self, request, *args, **kwargs):
         response = super().post(request, *args, **kwargs)
@@ -198,17 +257,30 @@ class CustomTokenObtainPairView(TokenObtainPairView):
 
 class LogoutView(APIView):
     permission_classes = (AllowAny,)
+    authentication_classes = []
 
     def post(self, request):
         response = Response({'message': 'Çıxış edildi.'})
-        response.delete_cookie(settings.SIMPLE_JWT.get('AUTH_COOKIE', 'access_token'))
-        response.delete_cookie(settings.SIMPLE_JWT.get('AUTH_COOKIE_REFRESH', 'refresh_token'))
+        samesite = settings.SIMPLE_JWT.get('AUTH_COOKIE_SAMESITE', 'Lax')
+        response.delete_cookie(
+            settings.SIMPLE_JWT.get('AUTH_COOKIE', 'access_token'),
+            path='/',
+            samesite=samesite,
+        )
+        response.delete_cookie(
+            settings.SIMPLE_JWT.get('AUTH_COOKIE_REFRESH', 'refresh_token'),
+            path='/',
+            samesite=samesite,
+        )
         return response
 
 
 class RegisterView(generics.CreateAPIView):
     queryset = User.objects.all()
     permission_classes = (AllowAny,)
+    # Anonymous by design (never reads request.user): skip authentication so a
+    # stale/valid access_token cookie cannot trigger the cookie-auth CSRF check.
+    authentication_classes = []
     serializer_class = RegisterSerializer
 
     def create(self, request, *args, **kwargs):
@@ -269,32 +341,55 @@ from django.contrib.auth.hashers import check_password, make_password
 
 class VerifyEmailView(APIView):
     permission_classes = (AllowAny,)
+    # Anonymous by design (never reads request.user): skip authentication so a
+    # stale/valid access_token cookie cannot trigger the cookie-auth CSRF check.
+    authentication_classes = []
+    parser_classes = COOKIE_SETTING_PARSERS  # sets auth cookies: JSON only (login-CSRF)
 
     def post(self, request):
-        email = request.data.get('email')
-        otp = request.data.get('otp')
+        email = (request.data.get('email') or '').strip().lower()
+        otp = str(request.data.get('otp') or '').strip()
 
         if not email or not otp:
             return Response({'error': 'Email və OTP tələb olunur.'}, status=400)
 
+        blocked, retry_after = _verify_rate_limit_check(email, request, prefix='otp_ver')
+        if blocked:
+            resp = Response(
+                {'error': f'Çox sayda yanlış cəhd. {retry_after} saniyə sonra yenidən cəhd edin.'},
+                status=429,
+            )
+            resp['Retry-After'] = str(retry_after)
+            return resp
+
         from apps.accounts.models import EmailVerification
-        verification = EmailVerification.objects.filter(email=email).order_by('-created_at').first()
+        verification = EmailVerification.objects.filter(email__iexact=email).order_by('-created_at').first()
 
         if not verification or not verification.is_valid():
+            _verify_rate_limit_record(email, request, prefix='otp_ver')
             return Response({'error': 'OTP kodu etibarsızdır və ya vaxtı bitib.'}, status=400)
 
         if not check_password(otp, verification.otp_hash):
             verification.attempts += 1
-            verification.save()
+            verification.save(update_fields=['attempts'])
+            _verify_rate_limit_record(email, request, prefix='otp_ver')
             return Response({'error': 'OTP kodu səhvdir.'}, status=400)
-
-        verification.is_verified = True
-        verification.save()
 
         user = verification.user
         if user:
+            if not user.is_active:
+                return Response({'error': 'Hesab aktiv deyil.'}, status=403)
+
+            verification.is_verified = True
+            verification.save(update_fields=['is_verified'])
+
             user.is_email_verified = True
-            user.save()
+            user.save(update_fields=['is_email_verified'])
+
+            if user.role == User.ROLE_SELLER:
+                Store.objects.filter(owner=user, status=Store.STATUS_INVITED).update(
+                    status=Store.STATUS_ACTIVE
+                )
 
             refresh = RefreshToken.for_user(user)
             response = Response({
@@ -304,14 +399,20 @@ class VerifyEmailView(APIView):
                 'refresh': str(refresh),
             })
             return set_auth_cookies(response, refresh)
+
+        verification.is_verified = True
+        verification.save(update_fields=['is_verified'])
         return Response({'message': 'Email təsdiqləndi, lakin istifadəçi tapılmadı.'})
 
 
 class ResendOTPView(APIView):
     permission_classes = (AllowAny,)
+    # Anonymous by design (never reads request.user): skip authentication so a
+    # stale/valid access_token cookie cannot trigger the cookie-auth CSRF check.
+    authentication_classes = []
 
     def post(self, request):
-        email = request.data.get('email')
+        email = (request.data.get('email') or '').strip().lower()
         if not email:
             return Response({'error': 'Email tələb olunur.'}, status=400)
 
@@ -325,7 +426,7 @@ class ResendOTPView(APIView):
             resp['Retry-After'] = str(retry_after)
             return resp
 
-        user = User.objects.filter(email=email).first()
+        user = User.objects.filter(email__iexact=email).first()
         if not user:
             return Response({'error': 'İstifadəçi tapılmadı.'}, status=404)
 
@@ -371,6 +472,10 @@ from rest_framework.views import APIView
 
 class GoogleLoginView(APIView):
     permission_classes = (AllowAny,)
+    # Anonymous by design (never reads request.user): skip authentication so a
+    # stale/valid access_token cookie cannot trigger the cookie-auth CSRF check.
+    authentication_classes = []
+    parser_classes = COOKIE_SETTING_PARSERS  # sets auth cookies: JSON only (login-CSRF)
 
     def post(self, request, *args, **kwargs):
         token = request.data.get('token')
@@ -380,11 +485,27 @@ class GoogleLoginView(APIView):
         try:
             CLIENT_ID = settings.GOOGLE_CLIENT_ID
             idinfo = id_token.verify_oauth2_token(token, google_requests.Request(), audience=CLIENT_ID)
-            email = idinfo['email']
+            if idinfo.get('email_verified') is not True:
+                return Response({'error': 'Google hesabının emaili təsdiqlənməyib.'}, status=400)
 
-            user = User.objects.filter(email=email).first()
-            if not user:
-                base_username = email.split('@')[0]
+            email = (idinfo.get('email') or '').strip().lower()
+            if not email:
+                return Response({'error': 'Google hesabından email alınmadı.'}, status=400)
+
+            user = User.objects.filter(email__iexact=email).first()
+            if user:
+                if not user.is_active:
+                    return Response({'error': 'Bu hesab deaktiv edilib.'}, status=403)
+                if not user.is_email_verified:
+                    # Pre-hijack protection: an unverified local account may have
+                    # been registered by someone else with this email. Google has
+                    # now proven ownership, so drop any password set before the
+                    # owner verified the address.
+                    user.set_unusable_password()
+                    user.is_email_verified = True
+                    user.save(update_fields=['password', 'is_email_verified'])
+            else:
+                base_username = email.split('@')[0] or 'user'
                 username = base_username
                 counter = 1
                 while User.objects.filter(username=username).exists():
@@ -415,19 +536,19 @@ from apps.stores.models import Store, StoreInvitation
 
 class StoreRegisterView(generics.CreateAPIView):
     permission_classes = (AllowAny,)
+    # Anonymous by design (never reads request.user): skip authentication so a
+    # stale/valid access_token cookie cannot trigger the cookie-auth CSRF check.
+    authentication_classes = []
     serializer_class = StoreRegisterSerializer
 
     def create(self, request, *args, **kwargs):
+        from django.db import transaction
+        from rest_framework.exceptions import ValidationError as DRFValidationError
+        from .validators import validate_az_phone, validate_safe_url
+
         token = request.data.get('token')
         if not token:
             return Response({'error': 'Token qeyd edilməyib.'}, status=400)
-
-        # Validate invitation — do NOT revoke yet.
-        invitation = StoreInvitation.objects.filter(
-            token=token, is_revoked=False, store__status=Store.STATUS_INVITED
-        ).first()
-        if not invitation:
-            return Response({'error': 'Dəvət linki etibarsızdır və ya artıq istifadə olunub.'}, status=400)
 
         # Rate-limit check
         email = request.data.get('email', '')
@@ -440,62 +561,73 @@ class StoreRegisterView(generics.CreateAPIView):
             resp['Retry-After'] = str(retry_after)
             return resp
 
-        serializer = self.get_serializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        user = serializer.save()
-
-        # Claim the store (status + optional fields) but do NOT revoke invitation yet.
-        store = invitation.store
-        store.owner = user
-        store.status = Store.STATUS_ACTIVE
-        whatsapp = request.data.get('whatsapp_number', '').strip()
-        instagram = request.data.get('instagram_url', '').strip()
-        theme = request.data.get('theme', '').strip()
-        if whatsapp:
-            store.whatsapp_number = whatsapp
-        if instagram:
-            store.instagram_url = instagram
-        if theme in dict(Store.THEME_CHOICES).keys():
-            store.theme = theme
-        store.save()
-
-        otp = _make_otp()
-
-        # Attempt send BEFORE committing invitation revocation or OTP record.
-        # On failure: restore store state so invitation can be reused; delete user.
+        # Optional at registration; when given it must be a valid AZ mobile number.
         try:
-            _send_otp_email(
-                user_username=user.username,
-                user_email=user.email,
-                otp=otp,
-                subject='AzCloth - Mağaza E-poçt Təsdiqləmə Kodu',
+            whatsapp = validate_az_phone(request.data.get('whatsapp_number'), allow_blank=True)
+        except DRFValidationError as exc:
+            raise DRFValidationError({'whatsapp_number': exc.detail})
+        instagram_raw = (request.data.get('instagram_url') or '').strip()
+        instagram = validate_safe_url(instagram_raw, field_name='Instagram URL')
+        theme = (request.data.get('theme') or '').strip()
+
+        with transaction.atomic():
+            # Lock invitation row so concurrent claims cannot race.
+            invitation = (
+                StoreInvitation.objects.select_for_update()
+                .select_related('store')
+                .filter(token=token, is_revoked=False, store__status=Store.STATUS_INVITED)
+                .first()
             )
-        except Exception as exc:
-            logger.error('Store OTP email send failed for %s: %s', _mask_email(user.email), exc)
-            store.owner = None
-            store.status = Store.STATUS_INVITED
+            if not invitation:
+                return Response({'error': 'Dəvət linki etibarsızdır və ya artıq istifadə olunub.'}, status=400)
+
+            serializer = self.get_serializer(data=request.data)
+            serializer.is_valid(raise_exception=True)
+            user = serializer.save()
+
+            store = invitation.store
+            store.owner = user
+            # Keep store status INVITED until OTP verification succeeds in VerifyEmailView.
+            if whatsapp:
+                store.whatsapp_number = whatsapp
+            if instagram:
+                store.instagram_url = instagram
+            if theme in dict(Store.THEME_CHOICES):
+                store.theme = theme
             store.save()
-            user.delete()
-            return Response(
-                {'error': 'E-poçt göndərilmədi. Zəhmət olmasa bir az sonra yenidən cəhd edin.'},
-                status=503,
+
+            otp = _make_otp()
+
+            # Attempt send BEFORE committing transaction; roll back cleanly on failure.
+            try:
+                _send_otp_email(
+                    user_username=user.username,
+                    user_email=user.email,
+                    otp=otp,
+                    subject='AzCloth - Mağaza E-poçt Təsdiqləmə Kodu',
+                )
+            except Exception as exc:
+                logger.error('Store OTP email send failed for %s: %s', _mask_email(user.email), exc)
+                transaction.set_rollback(True)
+                return Response(
+                    {'error': 'E-poçt göndərilmədi. Zəhmət olmasa bir az sonra yenidən cəhd edin.'},
+                    status=503,
+                )
+
+            invitation.is_revoked = True
+            invitation.save(update_fields=['is_revoked'])
+
+            from django.utils import timezone
+            import datetime
+            from apps.accounts.models import EmailVerification
+
+            EmailVerification.objects.create(
+                user=user,
+                email=user.email,
+                otp_hash=make_password(otp),
+                expires_at=timezone.now() + datetime.timedelta(minutes=10)
             )
-
-        # Send succeeded — now commit invitation revocation and OTP record.
-        invitation.is_revoked = True
-        invitation.save()
-
-        from django.utils import timezone
-        import datetime
-        from apps.accounts.models import EmailVerification
-
-        EmailVerification.objects.create(
-            user=user,
-            email=user.email,
-            otp_hash=make_password(otp),
-            expires_at=timezone.now() + datetime.timedelta(minutes=10)
-        )
-        _rate_limit_record(user.email, request)
+            _rate_limit_record(user.email, request)
 
         return Response({
             'message': 'Qeydiyyat uğurla tamamlandı. Zəhmət olmasa emailinizə göndərilən kodu daxil edərək hesabınızı təsdiqləyin.',
@@ -528,6 +660,10 @@ class ProfileView(APIView):
         return Response(UserSerializer(request.user).data)
 
     def patch(self, request):
+        from django.core.validators import validate_email
+        from django.core.exceptions import ValidationError as DjangoValidationError
+        from django.contrib.auth.password_validation import validate_password
+
         user = request.user
         data = request.data
 
@@ -537,15 +673,144 @@ class ProfileView(APIView):
         if 'last_name' in data:
             user.last_name = data['last_name']
         if 'email' in data:
-            user.email = data['email']
+            new_email = (data['email'] or '').strip().lower()
+            try:
+                validate_email(new_email)
+            except DjangoValidationError:
+                return Response({'error': 'Düzgün email ünvanı daxil edin.'}, status=400)
+            if User.objects.filter(email__iexact=new_email).exclude(pk=user.pk).exists():
+                return Response({'error': 'Bu email ünvanı artıq istifadə olunur.'}, status=400)
+            user.email = new_email
 
         # Update password if provided
-        new_password = data.get('new_password', '').strip()
+        new_password = (data.get('new_password') or '').strip()
         if new_password:
             old_password = data.get('old_password', '')
             if not user.check_password(old_password):
                 return Response({'error': 'Köhnə şifrə yanlışdır.'}, status=400)
+            try:
+                validate_password(new_password, user=user)
+            except DjangoValidationError as exc:
+                return Response({'error': ' '.join(exc.messages)}, status=400)
             user.set_password(new_password)
 
         user.save()
         return Response(UserSerializer(user).data)
+
+
+class PasswordResetRequestView(APIView):
+    permission_classes = (AllowAny,)
+    authentication_classes = []
+
+    def post(self, request):
+        from django.core.validators import validate_email
+        from django.core.exceptions import ValidationError as DjangoValidationError
+        from django.utils import timezone
+        import datetime
+        from apps.accounts.models import EmailVerification
+
+        email = (request.data.get('email') or '').strip().lower()
+        if not email:
+            return Response({'error': 'Email tələb olunur.'}, status=400)
+
+        try:
+            validate_email(email)
+        except DjangoValidationError:
+            return Response({'error': 'Düzgün email ünvanı daxil edin.'}, status=400)
+
+        blocked, retry_after = _rate_limit_check(email, request)
+        if blocked:
+            resp = Response(
+                {'error': f'Çox tez-tez cəhd edirsiniz. {retry_after} saniyə sonra yenidən cəhd edin.'},
+                status=429,
+            )
+            resp['Retry-After'] = str(retry_after)
+            return resp
+
+        user = User.objects.filter(email__iexact=email, is_active=True).first()
+        if user:
+            otp = _make_otp()
+            try:
+                _send_otp_email(
+                    user_username=user.username,
+                    user_email=user.email,
+                    otp=otp,
+                    subject='AzCloth - Şifrə Sıfırlama Kodu',
+                    intro_line='Şifrənizi sıfırlamaq üçün təsdiqləmə kodunuz:',
+                )
+            except Exception as exc:
+                logger.error('Password reset email failed for %s: %s', _mask_email(user.email), exc)
+                return Response(
+                    {'error': 'E-poçt göndərilmədi. Zəhmət olmasa bir az sonra yenidən cəhd edin.'},
+                    status=503,
+                )
+
+            EmailVerification.objects.create(
+                user=user,
+                email=user.email,
+                otp_hash=make_password(f"pwreset:{otp}"),
+                expires_at=timezone.now() + datetime.timedelta(minutes=10),
+            )
+            _rate_limit_record(user.email, request)
+
+        return Response({
+            'message': 'Əgər bu email sistemdə mövcuddursa, şifrə sıfırlama kodu göndərildi.'
+        })
+
+
+class PasswordResetConfirmView(APIView):
+    permission_classes = (AllowAny,)
+    authentication_classes = []
+
+    def post(self, request):
+        from django.core.exceptions import ValidationError as DjangoValidationError
+        from django.contrib.auth.password_validation import validate_password
+        from apps.accounts.models import EmailVerification
+
+        email = (request.data.get('email') or '').strip().lower()
+        otp = str(request.data.get('otp') or '').strip()
+        new_password = (request.data.get('new_password') or '').strip()
+
+        if not email or not otp or not new_password:
+            return Response({'error': 'Email, OTP kodu və yeni şifrə tələb olunur.'}, status=400)
+
+        blocked, retry_after = _verify_rate_limit_check(email, request, prefix='pwreset_ver')
+        if blocked:
+            resp = Response(
+                {'error': f'Çox sayda yanlış cəhd. {retry_after} saniyə sonra yenidən cəhd edin.'},
+                status=429,
+            )
+            resp['Retry-After'] = str(retry_after)
+            return resp
+
+        verification = EmailVerification.objects.filter(email__iexact=email).order_by('-created_at').first()
+        if not verification or not verification.is_valid() or not verification.user:
+            _verify_rate_limit_record(email, request, prefix='pwreset_ver')
+            return Response({'error': 'OTP kodu etibarsızdır və ya vaxtı bitib.'}, status=400)
+
+        if not check_password(f"pwreset:{otp}", verification.otp_hash):
+            verification.attempts += 1
+            verification.save(update_fields=['attempts'])
+            _verify_rate_limit_record(email, request, prefix='pwreset_ver')
+            return Response({'error': 'OTP kodu səhvdir.'}, status=400)
+
+        user = verification.user
+        if not user or not user.is_active:
+            return Response({'error': 'Hesab aktiv deyil.'}, status=403)
+
+        try:
+            validate_password(new_password, user=user)
+        except DjangoValidationError as exc:
+            return Response({'error': ' '.join(exc.messages)}, status=400)
+
+        verification.is_verified = True
+        verification.save(update_fields=['is_verified'])
+
+        user.set_password(new_password)
+        if not user.is_email_verified:
+            user.is_email_verified = True
+            user.save(update_fields=['password', 'is_email_verified'])
+        else:
+            user.save(update_fields=['password'])
+
+        return Response({'message': 'Şifrəniz uğurla yeniləndi.'})

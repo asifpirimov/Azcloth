@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { Store, Star } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { SEO } from '../components/SEO';
+import { fallbackToPlaceholder, PLACEHOLDER_IMAGE } from '../utils/url';
 
 export const Stores = () => {
   const [stores, setStores] = useState<any[]>([]);
@@ -29,9 +30,17 @@ export const Stores = () => {
 
   return (
     <div className="bg-[#fcfbf8] min-h-screen pt-24 pb-20">
-      <SEO 
-        title="Mağazalar" 
+      <SEO
+        title="Mağazalar"
         description="AzCloth platformasındakı bütün mağazaları və yerli butikləri kəşf edin."
+        breadcrumbs={[
+          { name: 'Ana Səhifə', url: '/' },
+          { name: 'Mağazalar', url: '/stores' },
+        ]}
+        collectionItems={stores.slice(0, 24).map((s) => ({
+          name: s.name,
+          url: `/store/${s.slug}`,
+        }))}
       />
       <div className="max-w-7xl mx-auto px-6">
         <div className="text-center mb-12">
@@ -60,17 +69,13 @@ export const Stores = () => {
               <Link key={store.id} to={`/store/${store.slug}`} className="bg-white border border-gray-100 rounded-3xl overflow-hidden hover:shadow-xl hover:border-orange-200 transition duration-300 group flex flex-col">
                 <div className="h-48 relative">
                   <img 
-                    src={getImageUrl(store.cover_image, "https://images.unsplash.com/photo-1441986300917-64674bd600d8?auto=format&fit=crop&q=80&w=600")} 
+                    src={getImageUrl(store.cover_image, PLACEHOLDER_IMAGE)} 
                     alt={`${store.name} mağaza üzlüyü`}
                     width={600}
                     height={192}
                     loading={index < 3 ? undefined : "lazy"}
                     className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
-                    onError={(e) => {
-                      if (e.currentTarget.src !== "https://images.unsplash.com/photo-1441986300917-64674bd600d8?auto=format&fit=crop&q=80&w=600") {
-                        e.currentTarget.src = "https://images.unsplash.com/photo-1441986300917-64674bd600d8?auto=format&fit=crop&q=80&w=600";
-                      }
-                    }}
+                    onError={fallbackToPlaceholder}
                   />
                   <div className="absolute inset-0 bg-black/20 group-hover:bg-black/10 transition"></div>
                 </div>
