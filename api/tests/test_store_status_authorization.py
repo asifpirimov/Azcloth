@@ -444,3 +444,42 @@ class AdminActivateGuardTests(StoreStatusBase):
         self.store.refresh_from_db()
         self.assertEqual(self.store.status, Store.STATUS_SUSPENDED)
         self.assertEqual(self.store.name, 'Seller Renamed')
+
+
+class AdminSuspendGuardTests(StoreStatusBase):
+    """QA findings: suspend must not open a path from INVITED to ACTIVE; bad reasons are 400."""
+
+    STATUS_URL = '/api/admin/stores/{}/status/'
+
+    def setUp(self):
+        super().setUp()
+        self.admin = make_user('susp_admin', User.ROLE_ADMIN)
+        self.client_a = auth_client(self.admin)
+
+    def _post(self, body):
+        return self.client_a.post(self.STATUS_URL.format(self.store.id), body, format='json')
+
+    def test_invited_store_cannot_reach_active_via_suspend_then_activate(self):
+        self.set_status(Store.STATUS_INVITED)
+        self.assertEqual(self._post({'action': 'activate'}).status_code, 409)
+        res = self._post({'action': 'suspend', 'reason': 'x'})
+        self.assertEqual(res.status_code, 409, res.content)
+        self.assertEqual(self.current_status(), Store.STATUS_INVITED)
+        self.assertEqual(self._post({'action': 'activate'}).status_code, 409)
+        self.assertEqual(self.current_status(), Store.STATUS_INVITED)
+        self.assertFalse(AuditLog.objects.filter(action__in=['suspend_store', 'activate_store']).exists())
+
+    def test_suspend_allowed_from_active_and_inactive(self):
+        for start in (Store.STATUS_ACTIVE, Store.STATUS_INACTIVE):
+            with self.subTest(start=start):
+                self.set_status(start)
+                res = self._post({'action': 'suspend', 'reason': 'Policy'})
+                self.assertEqual(res.status_code, 200, res.content)
+                self.assertEqual(self.current_status(), Store.STATUS_SUSPENDED)
+
+    def test_non_string_reason_is_400_not_500(self):
+        for reason in (123, None, ['x'], {'a': 1}):
+            with self.subTest(reason=reason):
+                res = self._post({'action': 'suspend', 'reason': reason})
+                self.assertEqual(res.status_code, 400, res.content)
+                self.assertEqual(self.current_status(), Store.STATUS_ACTIVE)

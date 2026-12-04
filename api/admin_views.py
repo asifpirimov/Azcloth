@@ -80,12 +80,20 @@ class AdminStoreStatusToggleView(APIView):
         # Status changes use targeted UPDATEs so a concurrent seller profile edit
         # (name, phone, ...) is never overwritten by a stale full-model save().
         if action == 'suspend':
-            reason = request.data.get('reason', '').strip()
+            reason = request.data.get('reason', '')
+            reason = reason.strip() if isinstance(reason, str) else ''
             if not reason:
                 return Response({'error': 'Dondurmaq üçün səbəb qeyd edilməlidir.'}, status=400)
-            Store.objects.filter(pk=store.pk).update(
-                status=Store.STATUS_SUSPENDED, suspension_reason=reason, updated_at=timezone.now(),
-            )
+            # Only live (ACTIVE) or hidden (INACTIVE) stores can be suspended. Allowing
+            # INVITED here would let suspend -> activate bypass the invite OTP flow.
+            suspended = Store.objects.filter(
+                pk=store.pk, status__in=(Store.STATUS_ACTIVE, Store.STATUS_INACTIVE),
+            ).update(status=Store.STATUS_SUSPENDED, suspension_reason=reason, updated_at=timezone.now())
+            if suspended != 1:
+                current = Store.objects.filter(pk=store.pk).values_list('status', flat=True).first()
+                msg = ('Mağaza artıq dondurulub.' if current == Store.STATUS_SUSPENDED
+                       else 'Bu statusdakı mağazanı dondurmaq olmaz.')
+                return Response({'error': msg, 'status': current}, status=status.HTTP_409_CONFLICT)
             store.status, store.suspension_reason = Store.STATUS_SUSPENDED, reason
             log_audit(request.user, 'suspend_store', 'Store', store.id, {'reason': reason})
         elif action == 'activate':

@@ -227,7 +227,7 @@ export const AdminDashboard = () => {
           <div className="p-12 text-center text-gray-500">Hələ heç bir aktiv mağaza yoxdur.</div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left min-w-[760px]">
+            <table className="w-full text-left min-w-[640px]">
               <thead className="bg-gray-50 text-gray-500 text-xs uppercase tracking-wider font-bold">
                 <tr>
                   <th className="px-6 sm:px-8 py-4">Mağaza</th>
@@ -235,7 +235,6 @@ export const AdminDashboard = () => {
                   <th className="px-6 py-4">Status</th>
                   <th className="px-6 py-4 text-center">Məhsul Sayı</th>
                   <th className="px-6 py-4 text-right">Ümumi Dəyər</th>
-                  <th className="px-6 sm:px-8 py-4 text-right">Əməliyyat</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
@@ -244,6 +243,19 @@ export const AdminDashboard = () => {
                     <td className="px-6 sm:px-8 py-5">
                       <span className="font-bold text-gray-900">{store.name}</span>
                       <span className="text-xs text-gray-400 ml-2">/{store.slug}</span>
+                      {store.status === 'INACTIVE' && (
+                        <div className="mt-2">
+                          <button
+                            type="button"
+                            onClick={() => handleActivateStore(store)}
+                            disabled={activatingId !== null}
+                            className="inline-flex items-center gap-1 min-h-[40px] px-3 py-2 rounded-lg text-xs font-bold bg-green-50 text-green-700 hover:bg-green-100 transition disabled:opacity-50 disabled:cursor-not-allowed"
+                          >
+                            <CheckCircle size={14} />
+                            {activatingId === store.id ? 'Aktivləşdirilir...' : 'Aktivləşdir'}
+                          </button>
+                        </div>
+                      )}
                     </td>
                     <td className="px-6 py-5 text-sm text-gray-600">{store.owner}</td>
                     <td className="px-6 py-5">
@@ -271,21 +283,6 @@ export const AdminDashboard = () => {
                     </td>
                     <td className="px-6 py-5 text-center font-bold text-gray-900">{store.product_count}</td>
                     <td className="px-6 py-5 text-right font-bold text-gray-900">{store.total_value.toFixed(2)} ₼</td>
-                    <td className="px-6 sm:px-8 py-5 text-right">
-                      {store.status === 'INACTIVE' ? (
-                        <button
-                          type="button"
-                          onClick={() => handleActivateStore(store)}
-                          disabled={activatingId !== null}
-                          className="inline-flex items-center gap-1 min-h-[40px] px-3 py-2 rounded-lg text-xs font-bold bg-green-50 text-green-700 hover:bg-green-100 transition disabled:opacity-50 disabled:cursor-not-allowed"
-                        >
-                          <CheckCircle size={14} />
-                          {activatingId === store.id ? 'Aktivləşdirilir...' : 'Aktivləşdir'}
-                        </button>
-                      ) : (
-                        <span className="text-xs text-gray-300">—</span>
-                      )}
-                    </td>
                   </tr>
                 ))}
               </tbody>
