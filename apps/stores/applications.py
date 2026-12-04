@@ -125,7 +125,7 @@ def submit_application(store, user):
     log_audit(
         user,
         'store_application_resubmitted' if resubmission else 'store_application_submitted',
-        'store',
+        'Store',
         store.pk,
         {'application_id': application.pk},
     )

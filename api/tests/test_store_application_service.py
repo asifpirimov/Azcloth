@@ -150,7 +150,7 @@ class SnapshotAndSubmitTests(TestCase):
         self.assertEqual(first.data['name'], 'Moda')
         self.assertEqual(first.decision, 'PENDING')
         self.assertTrue(AuditLog.objects.filter(
-            actor=self.owner, action='store_application_submitted',
+            actor=self.owner, action='store_application_submitted', target_type='Store',
             target_id=str(self.store.pk),
         ).exists())
 
@@ -158,7 +158,7 @@ class SnapshotAndSubmitTests(TestCase):
         self.store.save()
         second = submit_application(self.store, self.owner)
         self.assertTrue(AuditLog.objects.filter(
-            actor=self.owner, action='store_application_resubmitted',
+            actor=self.owner, action='store_application_resubmitted', target_type='Store',
             target_id=str(self.store.pk),
         ).exists())
         self.assertEqual(self.store.applications.count(), 2)
