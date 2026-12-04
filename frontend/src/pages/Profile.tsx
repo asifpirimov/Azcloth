@@ -31,16 +31,25 @@ export const Profile = () => {
     // Pre-fill form with current user data
     const token = localStorage.getItem('azcloth_token');
     fetch(`${import.meta.env.VITE_API_URL}/api/auth/profile/`, {
-      headers: { 'Authorization': `Bearer ${token}` }
+      headers: { Authorization: `Bearer ${token}` },
     })
-      .then(res => res.json())
-      .then(data => {
-        setFormData(prev => ({
+      .then(async (res) => {
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.error || errData.detail || 'Profil məlumatları yüklənmədi.');
+        }
+        return res.json();
+      })
+      .then((data) => {
+        setFormData((prev) => ({
           ...prev,
           first_name: data.first_name || '',
           last_name: data.last_name || '',
           email: data.email || '',
         }));
+      })
+      .catch((err: any) => {
+        setError(err?.message || 'Profil məlumatları yüklənərkən xəta baş verdi.');
       });
   }, [isAuthenticated, navigate]);
 
@@ -80,9 +89,12 @@ export const Profile = () => {
         body: JSON.stringify(payload)
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        throw new Error(data.error || 'Yeniləmə zamanı xəta baş verdi.');
+        const msg = Array.isArray(data)
+          ? data.join(' ')
+          : data.error || data.detail || 'Yeniləmə zamanı xəta baş verdi.';
+        throw new Error(msg);
       }
 
       // Update auth context with new user data

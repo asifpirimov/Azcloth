@@ -25,6 +25,7 @@ venv/
 # Django
 *.log
 local_settings.py
+*.sqlite3
 db.sqlite3
 db.sqlite3-journal
 media/
@@ -41,7 +42,12 @@ yarn-error.log*
 # Environments
 .env
 .env.*
+.env_*
+.env_prod
 !.env.example
+
+# Testing / Browser Automation Artifacts
+.playwright-mcp/
 
 # OS / IDE
 .DS_Store
@@ -52,3 +58,6 @@ yarn-error.log*
 
 # Render / Deployment
 .render/
+
+# Git worktrees (isolated agent workspaces)
+.worktrees/

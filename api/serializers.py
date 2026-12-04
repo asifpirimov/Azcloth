@@ -6,7 +6,7 @@ from api.auth_serializers import UserSerializer
 class SimpleStoreSerializer(serializers.ModelSerializer):
     class Meta:
         model = Store
-        fields = ['id', 'name', 'slug', 'logo']
+        fields = ['id', 'name', 'slug', 'logo', 'whatsapp_number']
 
 class StoreSerializer(serializers.ModelSerializer):
     avg_rating = serializers.SerializerMethodField()
@@ -14,20 +14,92 @@ class StoreSerializer(serializers.ModelSerializer):
     
     class Meta:
         model = Store
-        fields = ['id', 'name', 'slug', 'description', 'logo', 'cover_image', 'theme', 'whatsapp_number', 'instagram_url', 'status', 'suspension_reason', 'avg_rating', 'product_count']
+        fields = [
+            'id', 'name', 'slug', 'description', 'logo', 'cover_image',
+            'theme', 'phone', 'whatsapp_number', 'address', 'instagram_url',
+            'tiktok_url', 'status', 'suspension_reason', 'avg_rating',
+            'product_count', 'updated_at'
+        ]
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        request = self.context.get('request')
+        user = getattr(request, 'user', None)
+        is_owner = bool(user and user.is_authenticated and instance.owner_id == user.id)
+        is_admin = bool(user and user.is_authenticated and hasattr(user, 'is_admin_role') and user.is_admin_role())
+        if not (is_owner or is_admin):
+            data['suspension_reason'] = None
+        return data
 
     def get_avg_rating(self, obj):
         if hasattr(obj, 'annotated_avg_rating'):
             return obj.annotated_avg_rating or 0
         from django.db.models import Avg
         from apps.products.models import ProductReview
-        avg = ProductReview.objects.filter(product__store=obj).aggregate(Avg('rating'))['rating__avg']
+        avg = ProductReview.objects.filter(
+            product__store=obj,
+            status=ProductReview.STATUS_VISIBLE,
+        ).aggregate(Avg('rating'))['rating__avg']
         return avg if avg else 0
         
     def get_product_count(self, obj):
         if hasattr(obj, 'annotated_product_count'):
             return obj.annotated_product_count
         return obj.products.filter(status='PUBLISHED').count()
+
+class SellerStoreUpdateSerializer(serializers.ModelSerializer):
+    """
+    Validates seller-editable store profile fields for PATCH /api/seller/store/.
+
+    Logo/cover uploads and the seller hide toggle (ACTIVE -> INACTIVE only) are
+    handled in SellerStoreView. `status` is deliberately NOT a field here.
+    """
+    name = serializers.CharField(
+        max_length=255,
+        allow_blank=False,
+        trim_whitespace=True,
+        error_messages={
+            'blank': 'Mağaza adı boş ola bilməz.',
+            'null': 'Mağaza adı boş ola bilməz.',
+            'max_length': 'Mağaza adı maksimum 255 simvol ola bilər.',
+        },
+    )
+    description = serializers.CharField(allow_blank=True, trim_whitespace=False)
+    address = serializers.CharField(allow_blank=True)
+    phone = serializers.CharField(allow_blank=True, max_length=50)
+    whatsapp_number = serializers.CharField(allow_blank=True, max_length=50)
+    instagram_url = serializers.CharField(allow_blank=True, max_length=200)
+    tiktok_url = serializers.CharField(allow_blank=True, max_length=200)
+    theme = serializers.CharField()
+
+    class Meta:
+        model = Store
+        fields = [
+            'name', 'description', 'address', 'phone', 'whatsapp_number',
+            'instagram_url', 'tiktok_url', 'theme',
+        ]
+
+    def validate_phone(self, value):
+        from .validators import AZ_CONTACT_PHONE_ERROR, validate_az_phone
+        return validate_az_phone(value, allow_blank=True, message=AZ_CONTACT_PHONE_ERROR)
+
+    def validate_whatsapp_number(self, value):
+        from .validators import validate_az_phone
+        return validate_az_phone(value, allow_blank=True)
+
+    def validate_instagram_url(self, value):
+        from .validators import validate_safe_url
+        return validate_safe_url(value, field_name='Instagram URL')
+
+    def validate_tiktok_url(self, value):
+        from .validators import validate_safe_url
+        return validate_safe_url(value, field_name='TikTok URL')
+
+    def validate_theme(self, value):
+        if value not in dict(Store.THEME_CHOICES):
+            raise serializers.ValidationError('Yanlış mağaza teması.')
+        return value
+
 
 class CategorySerializer(serializers.ModelSerializer):
     class Meta:
@@ -49,8 +121,27 @@ class ProductReviewImageSerializer(serializers.ModelSerializer):
         model = ProductReviewImage
         fields = ['id', 'image']
 
+REVIEWER_FALLBACK_NAME = 'AzCloth istifadəçisi'
+
+
+class PublicReviewerSerializer(serializers.Serializer):
+    """
+    Public reviewer identity: id and a display name only. Never exposes email or
+    username (Google sign-ups get username = email local part).
+    """
+    id = serializers.IntegerField(read_only=True)
+    display_name = serializers.SerializerMethodField()
+
+    def get_display_name(self, obj):
+        first = (obj.first_name or '').strip()
+        last = (obj.last_name or '').strip()
+        if first:
+            return f"{first} {last[0]}." if last else first
+        return REVIEWER_FALLBACK_NAME
+
+
 class ProductReviewSerializer(serializers.ModelSerializer):
-    user = UserSerializer(read_only=True)
+    user = PublicReviewerSerializer(read_only=True)
     images = ProductReviewImageSerializer(many=True, read_only=True)
     
     class Meta:
@@ -71,7 +162,8 @@ class StoreReportSerializer(serializers.ModelSerializer):
     
     class Meta:
         model = StoreReport
-        fields = ['id', 'store', 'store_id', 'user', 'reason', 'description', 'images', 'created_at']
+        fields = ['id', 'store', 'store_id', 'user', 'reason', 'description', 'status', 'images', 'created_at', 'reviewed_at']
+        read_only_fields = ['status', 'reviewed_at']
 
 class ProductSerializer(serializers.ModelSerializer):
     store = SimpleStoreSerializer(read_only=True)
@@ -84,12 +176,22 @@ class ProductSerializer(serializers.ModelSerializer):
     
     class Meta:
         model = Product
-        fields = ['id', 'store', 'category', 'name', 'slug', 'description', 'base_price', 'status', 'created_at', 'variants', 'images', 'main_image', 'avg_rating', 'review_count']
+        fields = [
+            'id', 'store', 'category', 'name', 'slug', 'description',
+            'brand', 'base_price', 'status', 'created_at', 'updated_at',
+            'variants', 'images', 'main_image', 'avg_rating', 'review_count'
+        ]
+        # Slug is generated server-side; status changes go through the seller
+        # partial_update path, which enforces publishing rules.
+        read_only_fields = ['slug', 'status']
+
+    def _visible_reviews(self, obj):
+        return [r for r in obj.reviews.all() if r.status == ProductReview.STATUS_VISIBLE]
 
     def get_avg_rating(self, obj):
         if hasattr(obj, 'annotated_avg_rating'):
             return obj.annotated_avg_rating or 0
-        reviews = obj.reviews.all()
+        reviews = self._visible_reviews(obj)
         if reviews:
             return sum(r.rating for r in reviews) / len(reviews)
         return 0
@@ -97,11 +199,24 @@ class ProductSerializer(serializers.ModelSerializer):
     def get_review_count(self, obj):
         if hasattr(obj, 'annotated_review_count'):
             return obj.annotated_review_count
-        return len(obj.reviews.all())
+        return len(self._visible_reviews(obj))
+
+PUBLISH_REQUIRES_IMAGE_MSG = "Məhsulu dərc etmək üçün əsas şəkil yükləyin."
+PUBLISH_REQUIRES_PRICED_VARIANT_MSG = "Məhsulu dərc etmək üçün qiyməti 0-dan böyük olan ən azı bir variant əlavə edin."
+VARIANT_PRICE_POSITIVE_MSG = "Variant qiyməti 0-dan böyük olmalıdır."
+
 
 class SellerProductCreateSerializer(serializers.ModelSerializer):
-    price = serializers.DecimalField(max_digits=10, decimal_places=2, write_only=True)
+    # CharField so the shared Decimal validator owns all price rules and messages.
+    price = serializers.CharField(write_only=True)
     stock = serializers.IntegerField(write_only=True)
+    size = serializers.CharField(max_length=50, required=False, allow_blank=True, write_only=True, default='')
+    color = serializers.CharField(max_length=50, required=False, allow_blank=True, write_only=True, default='')
+    status = serializers.ChoiceField(
+        choices=[(Product.STATUS_DRAFT, 'Qaralama'), (Product.STATUS_PUBLISHED, 'Dərc edilib')],
+        default=Product.STATUS_DRAFT,
+        required=False,
+    )
     category_id = serializers.PrimaryKeyRelatedField(
         queryset=Category.objects.all(), source='category', required=False, allow_null=True
     )
@@ -109,35 +224,43 @@ class SellerProductCreateSerializer(serializers.ModelSerializer):
     
     class Meta:
         model = Product
-        fields = ['id', 'name', 'description', 'category_id', 'main_image', 'price', 'stock']
+        fields = ['id', 'name', 'description', 'category_id', 'main_image', 'price', 'stock', 'size', 'color', 'status']
+
+    def validate_price(self, value):
+        from .validators import validate_variant_price
+        return validate_variant_price(value)
+
+    def validate_stock(self, value):
+        from .validators import validate_variant_stock
+        return validate_variant_stock(value)
 
     def validate_main_image(self, value):
-        if value.size > 5 * 1024 * 1024:
-            raise serializers.ValidationError("Şəkil həcmi 5MB-dan çox ola bilməz.")
-        # Optional: Further MIME checks can be done, but ImageField checks via Pillow
-        return value
+        if value is None:
+            return value
+        from .validators import validate_image_upload
+        return validate_image_upload(value, max_mb=5)
+
+    def validate(self, attrs):
+        # Publishing rule: a PUBLISHED product needs a main image and a variant
+        # priced above zero (price > 0 is already enforced by validate_price).
+        if attrs.get('status') == Product.STATUS_PUBLISHED and not attrs.get('main_image'):
+            raise serializers.ValidationError({'main_image': [PUBLISH_REQUIRES_IMAGE_MSG]})
+        return attrs
 
     def create(self, validated_data):
         price = validated_data.pop('price')
         stock = validated_data.pop('stock')
-        
-        # We need slug generation for products.
-        from django.utils.text import slugify
-        base_slug = slugify(validated_data['name'])
-        slug = base_slug
-        store = validated_data.get('store')
-        counter = 1
-        while Product.objects.filter(store=store, slug=slug).exists():
-            slug = f"{base_slug}-{counter}"
-            counter += 1
-            
-        validated_data['slug'] = slug
-        
-        product = Product.objects.create(**validated_data)
+        size = (validated_data.pop('size', '') or '').strip()
+        color = (validated_data.pop('color', '') or '').strip()
+
+        product = Product(**validated_data)
+        product.save_with_unique_slug()
         
         ProductVariant.objects.create(
             product=product,
             sku=f"SKU-{product.id}",
+            size=size,
+            color=color,
             price=price,
             stock=stock
         )
@@ -153,7 +276,13 @@ class ProductReportImageSerializer(serializers.ModelSerializer):
 class ProductReportSerializer(serializers.ModelSerializer):
     reporter = UserSerializer(read_only=True)
     images = ProductReportImageSerializer(many=True, read_only=True)
+    product_name = serializers.CharField(source='product.name', read_only=True)
+    product_slug = serializers.CharField(source='product.slug', read_only=True)
+    store_name = serializers.CharField(source='product.store.name', read_only=True)
     
     class Meta:
         model = ProductReport
-        fields = ['id', 'reporter', 'reason', 'description', 'status', 'images', 'created_at']
+        fields = [
+            'id', 'reporter', 'product_name', 'product_slug', 'store_name',
+            'reason', 'description', 'status', 'images', 'created_at'
+        ]

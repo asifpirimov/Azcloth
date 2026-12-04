@@ -10,9 +10,27 @@
       ],
       "destination": "https://www.azcloth.store/$1",
       "permanent": true
+    },
+    {
+      "source": "/(.*)",
+      "has": [
+        {
+          "type": "host",
+          "value": "azcloth.store"
+        }
+      ],
+      "destination": "https://www.azcloth.store/$1",
+      "permanent": true
     }
   ],
   "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" }
+      ]
+    },
     {
       "source": "/cart",
       "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }]
@@ -23,6 +41,10 @@
     },
     {
       "source": "/register",
+      "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }]
+    },
+    {
+      "source": "/forgot-password",
       "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }]
     },
     {

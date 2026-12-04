@@ -1,13 +1,13 @@
-import React from 'react';
 import { SEO } from '../../components/SEO';
+import { siteConfig } from '../../config/site';
 
 export const SellerTerms = () => {
   return (
     <div className="max-w-4xl mx-auto px-6 py-16 text-gray-800">
       <SEO title="Satıcı Qaydaları" description="AzCloth platformasında satıcı olmaq üçün şərtlər və qaydalar." />
       <h1 className="text-4xl font-bold mb-8">Satıcı Qaydaları</h1>
-      
-      <p className="mb-4 text-sm text-gray-500">Son yenilənmə: [Effective Date]</p>
+
+      <p className="mb-4 text-sm text-gray-500">Son yenilənmə: 2026</p>
 
       <section className="mb-8">
         <h2 className="text-2xl font-semibold mb-4">1. Mağaza Yaratmaq və İdarəetmə</h2>
@@ -42,11 +42,14 @@ export const SellerTerms = () => {
           Əgər Satıcı yuxarıda göstərilən qaydaları pozarsa, çoxsaylı müştəri şikayətləri alarsa və ya fırıldaqçılıq hallarında şübhəli bilinərsə, AzCloth rəhbərliyi heç bir xəbərdarlıq etmədən mağazanı müvəqqəti və ya daimi olaraq bağlamaq hüququna malikdir.
         </p>
       </section>
-      
+
       <section>
         <h2 className="text-2xl font-semibold mb-4">5. Əlaqə</h2>
         <p className="leading-relaxed">
-          Satıcı dəstəyi üçün: [Əlaqə emaili]
+          Satıcı dəstəyi üçün:{' '}
+          <a href={`mailto:${siteConfig.contact.email}`} className="text-orange-500 hover:underline font-medium">
+            {siteConfig.contact.email}
+          </a>
         </p>
       </section>
     </div>

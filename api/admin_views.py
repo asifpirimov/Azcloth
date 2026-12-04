@@ -1,6 +1,7 @@
 from rest_framework import viewsets, permissions, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from django.utils import timezone
 from django.utils.text import slugify
 from django.db.models import Count, Sum
 from apps.stores.models import Store, StoreInvitation, StoreReport
@@ -76,20 +77,42 @@ class AdminStoreStatusToggleView(APIView):
             
         action = request.data.get('action') # 'suspend' or 'activate'
         
+        # Status changes use targeted UPDATEs so a concurrent seller profile edit
+        # (name, phone, ...) is never overwritten by a stale full-model save().
         if action == 'suspend':
-            reason = request.data.get('reason', '').strip()
+            reason = request.data.get('reason', '')
+            reason = reason.strip() if isinstance(reason, str) else ''
             if not reason:
                 return Response({'error': 'Dondurmaq üçün səbəb qeyd edilməlidir.'}, status=400)
-            store.status = Store.STATUS_SUSPENDED
-            store.suspension_reason = reason
-            store.save()
-            from .admin_views import log_audit
+            # Only live (ACTIVE) or hidden (INACTIVE) stores can be suspended. Allowing
+            # INVITED here would let suspend -> activate bypass the invite OTP flow.
+            suspended = Store.objects.filter(
+                pk=store.pk, status__in=(Store.STATUS_ACTIVE, Store.STATUS_INACTIVE),
+            ).update(status=Store.STATUS_SUSPENDED, suspension_reason=reason, updated_at=timezone.now())
+            if suspended != 1:
+                current = Store.objects.filter(pk=store.pk).values_list('status', flat=True).first()
+                msg = ('Mağaza artıq dondurulub.' if current == Store.STATUS_SUSPENDED
+                       else 'Bu statusdakı mağazanı dondurmaq olmaz.')
+                return Response({'error': msg, 'status': current}, status=status.HTTP_409_CONFLICT)
+            store.status, store.suspension_reason = Store.STATUS_SUSPENDED, reason
             log_audit(request.user, 'suspend_store', 'Store', store.id, {'reason': reason})
         elif action == 'activate':
-            store.status = Store.STATUS_ACTIVE
-            store.suspension_reason = ''
-            store.save()
-            from .admin_views import log_audit
+            # Reactivation is only for hidden (INACTIVE) or SUSPENDED stores. INVITED
+            # stores become ACTIVE solely through the invite OTP flow (Founder K2).
+            reactivatable = (Store.STATUS_INACTIVE, Store.STATUS_SUSPENDED)
+            activated = Store.objects.filter(pk=store.pk, status__in=reactivatable).update(
+                status=Store.STATUS_ACTIVE, suspension_reason='', updated_at=timezone.now(),
+            )
+            if activated != 1:
+                current = Store.objects.filter(pk=store.pk).values_list('status', flat=True).first()
+                if current == Store.STATUS_ACTIVE:
+                    msg = 'Mağaza artıq aktivdir.'
+                elif current == Store.STATUS_INVITED:
+                    msg = 'Dəvət edilmiş mağaza yalnız sahibi qeydiyyatı tamamladıqda aktivləşir.'
+                else:
+                    msg = 'Bu statusdakı mağazanı aktivləşdirmək olmaz.'
+                return Response({'error': msg, 'status': current}, status=status.HTTP_409_CONFLICT)
+            store.status, store.suspension_reason = Store.STATUS_ACTIVE, ''
             log_audit(request.user, 'activate_store', 'Store', store.id)
         else:
             return Response({'error': 'Yanlış əməliyyat.'}, status=400)
@@ -174,7 +197,7 @@ class AdminProductReportActionView(APIView):
     permission_classes = [IsAdmin]
 
     def get(self, request):
-        reports = ProductReport.objects.select_related('product', 'reporter').all()
+        reports = ProductReport.objects.select_related('product', 'product__store', 'reporter').all()
         from api.serializers import ProductReportSerializer
         return Response(ProductReportSerializer(reports, many=True).data)
 
@@ -198,5 +221,31 @@ class AdminProductReportActionView(APIView):
             report.save()
             log_audit(request.user, 'resolve_report', 'ProductReport', report.id)
             return Response({'message': 'Şikayət həll edildi.'})
+        else:
+            return Response({'error': 'Yanlış əməliyyat.'}, status=400)
+
+
+class AdminStoreReportActionView(APIView):
+    permission_classes = [IsAdmin]
+
+    def post(self, request, pk):
+        report = StoreReport.objects.filter(id=pk).first()
+        if not report:
+            return Response({'error': 'Şikayət tapılmadı.'}, status=404)
+
+        action = request.data.get('action')  # 'review' or 'resolve'
+        if action == 'review':
+            from django.utils import timezone
+            report.status = StoreReport.STATUS_UNDER_REVIEW
+            report.reviewed_at = timezone.now()
+            report.save(update_fields=['status', 'reviewed_at'])
+            log_audit(request.user, 'review_store_report', 'StoreReport', report.id)
+            return Response({'message': 'Şikayət baxışa götürüldü.', 'status': report.status})
+        elif action == 'resolve':
+            report.status = StoreReport.STATUS_RESOLVED
+            report.resolved_by = request.user
+            report.save(update_fields=['status', 'resolved_by'])
+            log_audit(request.user, 'resolve_store_report', 'StoreReport', report.id)
+            return Response({'message': 'Şikayət həll edildi.', 'status': report.status})
         else:
             return Response({'error': 'Yanlış əməliyyat.'}, status=400)

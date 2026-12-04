@@ -84,18 +84,22 @@ class MaskEmailTests(TestCase):
 # Unit: IP derivation from X-Forwarded-For
 # ---------------------------------------------------------------------------
 
+@override_settings(NUM_PROXIES=1)
 class ClientIpTests(TestCase):
-    def test_uses_first_forwarded_ip(self):
+    # Leftmost X-Forwarded-For is client-controlled (VULN-11); behind one
+    # trusted proxy the real client is the rightmost entry. Full coverage in
+    # api/tests/test_client_ip.py.
+    def test_uses_rightmost_forwarded_ip(self):
         req = make_request(ip='10.0.0.1', forwarded='203.0.113.5, 10.0.0.1')
-        self.assertEqual(_get_client_ip(req), '203.0.113.5')
+        self.assertEqual(_get_client_ip(req), '10.0.0.1')
 
     def test_falls_back_to_remote_addr(self):
         req = make_request(ip='192.168.1.1')
         self.assertEqual(_get_client_ip(req), '192.168.1.1')
 
     def test_strips_whitespace(self):
-        req = make_request(ip='0.0.0.0', forwarded='  1.2.3.4  ,5.6.7.8')
-        self.assertEqual(_get_client_ip(req), '1.2.3.4')
+        req = make_request(ip='0.0.0.0', forwarded='1.2.3.4,  5.6.7.8  ')
+        self.assertEqual(_get_client_ip(req), '5.6.7.8')
 
 
 # ---------------------------------------------------------------------------

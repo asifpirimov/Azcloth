@@ -1,11 +1,6 @@
 export default async function handler(req, res) {
   res.setHeader('Content-Type', 'application/xml; charset=utf-8');
-  let cacheControl = 's-maxage=3600, stale-while-revalidate';
-
-  let fallbackUsed = false;
-  if (!process.env.VITE_API_URL) fallbackUsed = true;
   const API_URL = process.env.VITE_API_URL || 'https://api.azcloth.store';
-  if (fallbackUsed) console.log(`[Sitemap] VITE_API_URL not found, using fallback: ${API_URL}`);
   const SITE_URL = 'https://www.azcloth.store';
 
   const staticPages = [
@@ -15,37 +10,46 @@ export default async function handler(req, res) {
     '/contact',
     '/terms',
     '/privacy',
-    '/seller-terms'
+    '/seller-terms',
   ];
 
-  let xml = `<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">`;
-
-  const escapeXml = (unsafe) => {
-    return unsafe.replace(/[<>&'"]/g, (c) => {
+  const escapeXml = (unsafe) =>
+    String(unsafe).replace(/[<>&'"]/g, (c) => {
       switch (c) {
-        case '<': return '&lt;';
-        case '>': return '&gt;';
-        case '&': return '&amp;';
-        case "'": return '&apos;';
-        case '"': return '&quot;';
+        case '<':
+          return '&lt;';
+        case '>':
+          return '&gt;';
+        case '&':
+          return '&amp;';
+        case "'":
+          return '&apos;';
+        case '"':
+          return '&quot;';
+        default:
+          return c;
       }
     });
+
+  const formatLastmod = (val) => {
+    if (!val) return null;
+    const d = new Date(val);
+    if (Number.isNaN(d.getTime())) return null;
+    return d.toISOString();
   };
 
-  // Helper to append XML
+  let xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">`;
+
   const addUrl = (path, lastmod) => {
     const safePath = escapeXml(encodeURI(path));
-    xml += `
-  <url>
-    <loc>${SITE_URL}${safePath}</loc>${lastmod ? `\n    <lastmod>${lastmod}</lastmod>` : ''}
-  </url>`;
+    const formattedDate = formatLastmod(lastmod);
+    xml += `\n  <url>\n    <loc>${SITE_URL}${safePath}</loc>${
+      formattedDate ? `\n    <lastmod>${formattedDate}</lastmod>` : ''
+    }\n  </url>`;
   };
 
-  // Add static pages
-  staticPages.forEach(page => addUrl(page));
+  staticPages.forEach((page) => addUrl(page));
 
-  // Fetch from API with timeout
   const fetchWithTimeout = async (url, ms = 8000) => {
     const controller = new AbortController();
     const id = setTimeout(() => controller.abort(), ms);
@@ -64,59 +68,85 @@ export default async function handler(req, res) {
     let results = [];
     let url = baseUrl;
     let pages = 0;
-    
+
     while (url && pages < maxPages) {
       pages++;
       const data = await fetchWithTimeout(url);
-      
-      if (!data) throw new Error("Empty response");
-      
+      if (!data) throw new Error('Empty response');
+
       if (Array.isArray(data)) {
         results = results.concat(data);
-        break; 
+        break;
       } else if (data.results && Array.isArray(data.results)) {
         results = results.concat(data.results);
-        url = data.next; 
+        url = data.next;
       } else {
-        throw new Error("Invalid payload structure");
+        throw new Error('Invalid payload structure');
       }
     }
     return results;
   };
 
-  let productsSuccess = false;
-  let storesSuccess = false;
+  let apiReachable = false;
 
   try {
-    const stores = await fetchAllPages(`${API_URL}/api/stores/`);
-    stores.forEach(store => {
-      if (store.slug) {
-        addUrl(`/store/${store.slug}`);
-      }
-    });
-    storesSuccess = true;
-  } catch (error) {
-    console.error('Stores API fetch failed:', error);
+    const sitemapData = await fetchWithTimeout(`${API_URL}/api/sitemap-data/`);
+    if (sitemapData && (Array.isArray(sitemapData.stores) || Array.isArray(sitemapData.products))) {
+      (sitemapData.categories || []).forEach((cat) => {
+        if (cat.slug) addUrl(`/category/${cat.slug}`);
+      });
+      (sitemapData.stores || []).forEach((store) => {
+        if (store.slug) addUrl(`/store/${store.slug}`, store.updated_at);
+      });
+      (sitemapData.products || []).forEach((product) => {
+        if (product.slug) addUrl(`/product/${product.slug}`, product.updated_at);
+      });
+      apiReachable = true;
+    }
+  } catch (err) {
+    console.warn('Primary /api/sitemap-data/ fetch failed, trying fallback endpoints:', err.message);
   }
 
-  try {
-    const products = await fetchAllPages(`${API_URL}/api/products/`);
-    products.forEach(product => {
-      if (product.slug) {
-        addUrl(`/product/${product.slug}`);
-      }
-    });
-    productsSuccess = true;
-  } catch (error) {
-    console.error('Products API fetch failed:', error);
+  if (!apiReachable) {
+    let storesSuccess = false;
+    let productsSuccess = false;
+
+    try {
+      const stores = await fetchAllPages(`${API_URL}/api/stores/`);
+      stores.forEach((store) => {
+        if (store.slug) addUrl(`/store/${store.slug}`, store.updated_at);
+      });
+      storesSuccess = true;
+    } catch (err) {
+      console.error('Stores API fetch failed:', err);
+    }
+
+    try {
+      const products = await fetchAllPages(`${API_URL}/api/products/`);
+      products.forEach((product) => {
+        if (product.slug) addUrl(`/product/${product.slug}`, product.updated_at);
+      });
+      productsSuccess = true;
+    } catch (err) {
+      console.error('Products API fetch failed:', err);
+    }
+
+    if (!storesSuccess && !productsSuccess) {
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(503).send('<?xml version="1.0" encoding="UTF-8"?><error>Upstream API unavailable</error>');
+      return;
+    }
+
+    res.setHeader(
+      'Cache-Control',
+      storesSuccess && productsSuccess
+        ? 's-maxage=3600, stale-while-revalidate'
+        : 's-maxage=60, stale-while-revalidate'
+    );
+  } else {
+    res.setHeader('Cache-Control', 's-maxage=3600, stale-while-revalidate');
   }
 
-  if (!productsSuccess || !storesSuccess) {
-    console.error('One or more Sitemap API fetches failed, falling back to short cache.');
-    cacheControl = 's-maxage=60, stale-while-revalidate';
-  }
-
-  res.setHeader('Cache-Control', cacheControl);
   xml += `\n</urlset>`;
   res.status(200).send(xml);
 }

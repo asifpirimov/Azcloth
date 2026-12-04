@@ -1,13 +1,13 @@
-import React from 'react';
 import { SEO } from '../../components/SEO';
+import { siteConfig } from '../../config/site';
 
 export const Privacy = () => {
   return (
     <div className="max-w-4xl mx-auto px-6 py-16 text-gray-800">
       <SEO title="Məxfilik Siyasəti" description="AzCloth məxfilik siyasəti və məlumatların qorunması qaydaları." />
       <h1 className="text-4xl font-bold mb-8">Məxfilik Siyasəti</h1>
-      
-      <p className="mb-4 text-sm text-gray-500">Son yenilənmə: [Effective Date]</p>
+
+      <p className="mb-4 text-sm text-gray-500">Son yenilənmə: 2026</p>
 
       <section className="mb-8">
         <h2 className="text-2xl font-semibold mb-4">1. Toplanan Məlumatlar</h2>
@@ -36,11 +36,14 @@ export const Privacy = () => {
           Siz istənilən vaxt hesabınızın və şəxsi məlumatlarınızın silinməsini tələb edə bilərsiniz. Bunun üçün bizimlə əlaqə saxlamağınız xahiş olunur.
         </p>
       </section>
-      
+
       <section>
         <h2 className="text-2xl font-semibold mb-4">5. Əlaqə</h2>
         <p className="leading-relaxed">
-          Məxfilik siyasətimizlə bağlı suallarınız üçün: [Privacy contact]
+          Məxfilik siyasətimizlə bağlı suallarınız üçün:{' '}
+          <a href={`mailto:${siteConfig.contact.email}`} className="text-orange-500 hover:underline font-medium">
+            {siteConfig.contact.email}
+          </a>
         </p>
       </section>
     </div>

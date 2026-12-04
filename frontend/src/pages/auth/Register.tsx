@@ -6,7 +6,7 @@ import { SEO } from '../../components/SEO';
 import { OtpStep } from '../../components/OtpStep';
 
 export const Register = () => {
-
+  const hasGoogleClient = Boolean(import.meta.env.VITE_GOOGLE_CLIENT_ID);
   const [step, setStep] = useState<'register' | 'otp'>('register');
   const [otp, setOtp] = useState('');
   const [username, setUsername] = useState('');
@@ -149,7 +149,7 @@ export const Register = () => {
   }
 
   return (
-    <div className="w-full max-w-md mx-auto mt-20 p-8 bg-white rounded-3xl border border-gray-100 shadow-sm">
+    <div className="w-full max-w-md mx-auto mt-8 sm:mt-20 p-6 sm:p-8 bg-white rounded-3xl border border-gray-100 shadow-sm">
       <SEO title="Qeydiyyat" noindex={true} />
       <div className="text-center mb-8">
         <h1 className="font-serif text-3xl font-bold text-gray-900 mb-2">Qeydiyyat</h1>
@@ -162,30 +162,40 @@ export const Register = () => {
         </div>
       )}
 
-      <div className="flex justify-center mb-6">
-        <GoogleLogin
-          onSuccess={handleGoogleSuccess}
-          onError={() => {
-            setError('Google ilə qeydiyyat uğursuz oldu.');
-          }}
-          useOneTap
-        />
-      </div>
+      {hasGoogleClient && (
+        <>
+          <div className="flex justify-center mb-6">
+            <GoogleLogin
+              onSuccess={handleGoogleSuccess}
+              onError={() => {
+                setError('Google ilə qeydiyyat uğursuz oldu.');
+              }}
+              useOneTap
+            />
+          </div>
 
-      <div className="relative mb-6">
-        <div className="absolute inset-0 flex items-center">
-          <div className="w-full border-t border-gray-200"></div>
-        </div>
-        <div className="relative flex justify-center text-sm">
-          <span className="px-2 bg-white text-gray-500">və ya e-poçtla qeydiyyatdan keç</span>
-        </div>
-      </div>
+          <div className="relative mb-6">
+            <div className="absolute inset-0 flex items-center">
+              <div className="w-full border-t border-gray-200"></div>
+            </div>
+            <div className="relative flex justify-center text-sm">
+              <span className="px-2 bg-white text-gray-500">və ya e-poçtla qeydiyyatdan keç</span>
+            </div>
+          </div>
+        </>
+      )}
 
       <form onSubmit={handleSubmit} className="flex flex-col gap-5">
         <div>
-          <label className="block text-sm font-bold text-gray-900 mb-2">İstifadəçi adı</label>
-          <input 
-            type="text" 
+          <label htmlFor="register-username" className="block text-sm font-bold text-gray-900 mb-2">İstifadəçi adı</label>
+          <input
+            id="register-username"
+            name="username"
+            type="text"
+            autoComplete="username"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
             value={username}
             onChange={e => setUsername(e.target.value)}
             className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 outline-none focus:border-orange-500 transition"
@@ -194,9 +204,14 @@ export const Register = () => {
           />
         </div>
         <div>
-          <label className="block text-sm font-bold text-gray-900 mb-2">E-poçt</label>
-          <input 
-            type="email" 
+          <label htmlFor="register-email" className="block text-sm font-bold text-gray-900 mb-2">E-poçt</label>
+          <input
+            id="register-email"
+            name="email"
+            type="email"
+            inputMode="email"
+            autoComplete="email"
+            autoCapitalize="none"
             value={email}
             onChange={e => setEmail(e.target.value)}
             className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 outline-none focus:border-orange-500 transition"
@@ -205,9 +220,12 @@ export const Register = () => {
           />
         </div>
         <div>
-          <label className="block text-sm font-bold text-gray-900 mb-2">Şifrə</label>
-          <input 
-            type="password" 
+          <label htmlFor="register-password" className="block text-sm font-bold text-gray-900 mb-2">Şifrə</label>
+          <input
+            id="register-password"
+            name="password"
+            type="password"
+            autoComplete="new-password"
             value={password}
             onChange={e => setPassword(e.target.value)}
             className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 outline-none focus:border-orange-500 transition"

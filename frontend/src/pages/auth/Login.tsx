@@ -5,7 +5,7 @@ import { GoogleLogin } from '@react-oauth/google';
 import { SEO } from '../../components/SEO';
 
 export const Login = () => {
-
+  const hasGoogleClient = Boolean(import.meta.env.VITE_GOOGLE_CLIENT_ID);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -103,7 +103,7 @@ export const Login = () => {
   };
 
   return (
-    <div className="w-full max-w-md mx-auto mt-20 p-8 bg-white rounded-3xl border border-gray-100 shadow-sm">
+    <div className="w-full max-w-md mx-auto mt-8 sm:mt-20 p-6 sm:p-8 bg-white rounded-3xl border border-gray-100 shadow-sm">
       <SEO title="Giriş" noindex={true} />
       <div className="text-center mb-8">
         <h1 className="font-serif text-3xl font-bold text-gray-900 mb-2">Xoş Gəlmişsiniz</h1>
@@ -116,30 +116,40 @@ export const Login = () => {
         </div>
       )}
 
-      <div className="flex justify-center mb-6">
-        <GoogleLogin
-          onSuccess={handleGoogleSuccess}
-          onError={() => {
-            setError('Google ilə giriş uğursuz oldu.');
-          }}
-          useOneTap
-        />
-      </div>
+      {hasGoogleClient && (
+        <>
+          <div className="flex justify-center mb-6">
+            <GoogleLogin
+              onSuccess={handleGoogleSuccess}
+              onError={() => {
+                setError('Google ilə giriş uğursuz oldu.');
+              }}
+              useOneTap
+            />
+          </div>
 
-      <div className="relative mb-6">
-        <div className="absolute inset-0 flex items-center">
-          <div className="w-full border-t border-gray-200"></div>
-        </div>
-        <div className="relative flex justify-center text-sm">
-          <span className="px-2 bg-white text-gray-500">və ya e-poçtla daxil ol</span>
-        </div>
-      </div>
+          <div className="relative mb-6">
+            <div className="absolute inset-0 flex items-center">
+              <div className="w-full border-t border-gray-200"></div>
+            </div>
+            <div className="relative flex justify-center text-sm">
+              <span className="px-2 bg-white text-gray-500">və ya e-poçtla daxil ol</span>
+            </div>
+          </div>
+        </>
+      )}
 
       <form onSubmit={handleSubmit} className="flex flex-col gap-5">
         <div>
-          <label className="block text-sm font-bold text-gray-900 mb-2">İstifadəçi adı</label>
-          <input 
-            type="text" 
+          <label htmlFor="login-username" className="block text-sm font-bold text-gray-900 mb-2">İstifadəçi adı</label>
+          <input
+            id="login-username"
+            name="username"
+            type="text"
+            autoComplete="username"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
             value={username}
             onChange={e => setUsername(e.target.value)}
             className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 outline-none focus:border-orange-500 transition"
@@ -148,9 +158,17 @@ export const Login = () => {
           />
         </div>
         <div>
-          <label className="block text-sm font-bold text-gray-900 mb-2">Şifrə</label>
-          <input 
-            type="password" 
+          <div className="flex items-center justify-between mb-2">
+            <label htmlFor="login-password" className="block text-sm font-bold text-gray-900">Şifrə</label>
+            <Link to="/forgot-password" className="text-xs font-bold text-orange-500 hover:underline">
+              Şifrəni unutmusunuz?
+            </Link>
+          </div>
+          <input
+            id="login-password"
+            name="password"
+            type="password"
+            autoComplete="current-password"
             value={password}
             onChange={e => setPassword(e.target.value)}
             className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 outline-none focus:border-orange-500 transition"

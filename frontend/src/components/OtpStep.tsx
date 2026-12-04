@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { whatsappLink } from '../config/site';
+import { SupportHelpLink } from './SupportHelpLink';
 
 interface OtpStepProps {
   email: string;
@@ -126,9 +126,11 @@ export const OtpStep: React.FC<OtpStepProps> = ({
           </button>
         )}
         <div className="mt-4">
-          <a href={whatsappLink("Salam, təsdiq kodu ala bilmirəm.")} target="_blank" rel="noopener noreferrer" className="text-sm text-gray-500 hover:text-[#25D366] transition">
-            Kod gəlmirsə, bizə WhatsApp-da yazın.
-          </a>
+          <SupportHelpLink
+            message="Salam, təsdiq kodu ala bilmirəm."
+            lead="Kod gəlmirsə"
+            className="text-sm text-gray-500 hover:text-gray-900 transition"
+          />
         </div>
       </div>
     </div>

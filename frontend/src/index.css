@@ -27,3 +27,10 @@
     -ms-overflow-style: none;  /* IE and Edge */
     scrollbar-width: none;  /* Firefox */
 }
+
+/* Product page: room for the fixed mobile "WhatsApp-da yaz" bar (ProductDetail.tsx). */
+@media (max-width: 767px) {
+  body.has-mobile-cta {
+    padding-bottom: calc(80px + env(safe-area-inset-bottom));
+  }
+}
