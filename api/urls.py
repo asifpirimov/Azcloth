@@ -33,7 +33,11 @@ from .admin_views import (
     AdminReviewActionView,
     AdminStoreReportActionView,
     AdminStoreStatusToggleView,
-    StoreInvitationView,
+)
+from .admin_application_views import (
+    AdminApplicationDecisionView,
+    AdminApplicationDetailView,
+    AdminApplicationListView,
 )
 
 router = DefaultRouter()
@@ -67,7 +71,9 @@ urlpatterns = [
     path('auth/password-reset/confirm/', PasswordResetConfirmView.as_view(), name='auth_password_reset_confirm'),
     path('auth/store-register/', StoreRegisterView.as_view(), name='store_register'),
 
-    path('admin/invites/', StoreInvitationView.as_view(), name='admin_invites'),
+    path('admin/applications/', AdminApplicationListView.as_view(), name='admin_applications'),
+    path('admin/applications/<int:store_id>/', AdminApplicationDetailView.as_view(), name='admin_application_detail'),
+    path('admin/applications/<int:store_id>/decision/', AdminApplicationDecisionView.as_view(), name='admin_application_decision'),
     path('admin/reports/', AdminReportListView.as_view(), name='admin_reports'),
     path('admin/reports/<int:pk>/action/', AdminStoreReportActionView.as_view(), name='admin_store_report_action'),
     path('admin/dashboard/', AdminDashboardView.as_view(), name='admin_dashboard'),

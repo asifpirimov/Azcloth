@@ -324,7 +324,7 @@ class SellerIsolationAndStoreSecurityTests(BaseAzClothMixin, TestCase):
         self.assertEqual(buyer_client.get('/api/seller/products/').status_code, 403)
         self.assertEqual(buyer_client.get('/api/seller/store/').status_code, 403)
         self.assertEqual(buyer_client.get('/api/admin/dashboard/').status_code, 403)
-        self.assertEqual(buyer_client.get('/api/admin/invites/').status_code, 403)
+        self.assertEqual(buyer_client.get('/api/admin/applications/').status_code, 403)
 
 
 class UploadAndExcelSecurityTests(BaseAzClothMixin, TestCase):
