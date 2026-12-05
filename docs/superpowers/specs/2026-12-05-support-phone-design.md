@@ -35,7 +35,7 @@ Status: Founder-approved 2026-12-05, with adjustments (below).
 
 ## Design
 - **Model:**
-  - `User.support_phone = CharField(max_length=20, blank=True, default='')`.
+  - `User.support_phone = CharField(max_length=20, blank=True, default='', db_default='')` (the database default is kept so a backend rollback stays safe).
   - `User.Meta.permissions = [('view_support_phone', 'Can view personal support phone')]`.
   - Migration `accounts.0003` only adds the field and the permission, with no data changes.
 - **API:**
