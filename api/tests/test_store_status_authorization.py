@@ -290,20 +290,18 @@ class AdminAndInviteFlowPreservedTests(StoreStatusBase):
         self.assertEqual(self.current_status(), Store.STATUS_SUSPENDED)
 
     @patch('api.auth_views._send_otp_email')
-    def test_invite_register_verify_activates_store(self, mock_send):
-        inv = self.client_a.post('/api/admin/invites/', {'store_name': 'Invite Flow Shop'}, format='json')
-        self.assertEqual(inv.status_code, 201)
-        token = inv.json()['token']
+    def test_register_verify_submits_application_not_active(self, mock_send):
         anon = APIClient()
         reg = anon.post('/api/auth/store-register/', {
-            'token': token,
             'username': 'invite_flow_seller',
             'email': 'invite_flow_seller@example.com',
             'password': 'StrongPassword123!',
+            'first_name': 'Invite', 'last_name': 'Seller', 'terms_accepted': True,
+            'name': 'Invite Flow Shop', 'whatsapp_number': '050 123 45 67', 'store_type': 'ONLINE',
         }, format='json')
         self.assertEqual(reg.status_code, 201)
         store = Store.objects.get(name='Invite Flow Shop')
-        self.assertEqual(store.status, Store.STATUS_INVITED)
+        self.assertEqual(store.status, Store.STATUS_PENDING_EMAIL)
 
         otp = mock_send.call_args.kwargs['otp']
         ver = anon.post('/api/auth/verify-email/', {
@@ -311,7 +309,7 @@ class AdminAndInviteFlowPreservedTests(StoreStatusBase):
         }, format='json')
         self.assertEqual(ver.status_code, 200)
         store.refresh_from_db()
-        self.assertEqual(store.status, Store.STATUS_ACTIVE)
+        self.assertEqual(store.status, Store.STATUS_PENDING)
 
 
 class PublicVisibilityTests(StoreStatusBase):

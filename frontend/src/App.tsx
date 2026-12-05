@@ -18,7 +18,8 @@ import { Statistics } from './pages/seller/Statistics';
 import { NewProduct } from './pages/seller/NewProduct';
 import { EditProduct } from './pages/seller/EditProduct';
 import { Profile } from './pages/Profile';
-import { Invites } from './pages/admin/Invites';
+import { AdminApplications } from './pages/admin/Applications';
+import { AdminApplicationDetail } from './pages/admin/ApplicationDetail';
 import { AdminReports } from './pages/admin/Reports';
 import { AdminDashboard } from './pages/admin/Dashboard';
 import { StoreRegister } from './pages/auth/StoreRegister';
@@ -70,7 +71,8 @@ const App = () => {
                 <Route path="/seller/products/new" element={<NewProduct />} />
                 <Route path="/seller/products/:id/edit" element={<EditProduct />} />
                 <Route path="/admin" element={<AdminDashboard />} />
-                <Route path="/admin/invites" element={<Invites />} />
+                <Route path="/admin/applications" element={<AdminApplications />} />
+                <Route path="/admin/applications/:storeId" element={<AdminApplicationDetail />} />
                 <Route path="/admin/reports" element={<AdminReports />} />
                 <Route path="/profile" element={<Profile />} />
                 <Route path="*" element={<NotFound />} />

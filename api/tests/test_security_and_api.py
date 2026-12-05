@@ -228,50 +228,35 @@ class AuthSecurityAndPasswordResetTests(BaseAzClothMixin, TestCase):
         self.assertTrue(user.check_password('NewStrongPassword123!'))
 
     @patch('api.auth_views._send_otp_email')
-    def test_store_register_rejects_javascript_url_and_prevents_reuse(self, mock_send):
-        store = Store.objects.create(name='Invite Shop', slug='invite-shop', status=Store.STATUS_INVITED)
-        inv = StoreInvitation.objects.create(store=store, token=str(uuid.uuid4()), is_revoked=False)
+    def test_store_register_rejects_javascript_url_and_creates_pending_email_store(self, mock_send):
         client = APIClient()
+        base = {
+            'username': 'shopowner1',
+            'email': 'shop1@example.com',
+            'password': 'StrongPassword123!',
+            'first_name': 'Shop', 'last_name': 'Owner', 'terms_accepted': True,
+            'name': 'Invite Shop', 'whatsapp_number': '050 123 45 67', 'store_type': 'ONLINE',
+        }
 
         bad_res = client.post('/api/auth/store-register/', {
-            'token': inv.token,
-            'username': 'shopowner1',
-            'email': 'shop1@example.com',
-            'password': 'StrongPassword123!',
-            'instagram_url': 'javascript:alert(1)',
+            **base, 'instagram_url': 'javascript:alert(1)',
         }, format='json')
         self.assertEqual(bad_res.status_code, 400)
-        inv.refresh_from_db()
-        self.assertFalse(inv.is_revoked)
+        self.assertFalse(Store.objects.filter(name='Invite Shop').exists())
+        self.assertFalse(User.objects.filter(username='shopowner1').exists())
 
         ok_res = client.post('/api/auth/store-register/', {
-            'token': inv.token,
-            'username': 'shopowner1',
-            'email': 'shop1@example.com',
-            'password': 'StrongPassword123!',
-            'instagram_url': 'https://instagram.com/inviteshop',
+            **base, 'instagram_url': 'https://instagram.com/inviteshop',
         }, format='json')
         self.assertEqual(ok_res.status_code, 201)
         self.assertTrue(mock_send.called)
-        store.refresh_from_db()
-        self.assertEqual(store.status, Store.STATUS_INVITED)
+        store = Store.objects.get(name='Invite Shop')
+        self.assertEqual(store.status, Store.STATUS_PENDING_EMAIL)
 
-        # Verify OTP activates the store
-        otp = mock_send.call_args.kwargs['otp']
-        ver_res = client.post('/api/auth/verify-email/', {'email': 'shop1@example.com', 'otp': otp}, format='json')
-        self.assertEqual(ver_res.status_code, 200)
-        store.refresh_from_db()
-        self.assertEqual(store.status, Store.STATUS_ACTIVE)
-
-        # Second claim with same token fails
+        # Re-registering the same username/email is rejected (no token reuse concept anymore).
         cache.clear()
-        reuse_res = client.post('/api/auth/store-register/', {
-            'token': inv.token,
-            'username': 'shopowner2',
-            'email': 'shop2@example.com',
-            'password': 'StrongPassword123!',
-        }, format='json')
-        self.assertEqual(reuse_res.status_code, 400)
+        dup_res = client.post('/api/auth/store-register/', base, format='json')
+        self.assertEqual(dup_res.status_code, 400)
 
 
 class SellerIsolationAndStoreSecurityTests(BaseAzClothMixin, TestCase):
@@ -339,7 +324,7 @@ class SellerIsolationAndStoreSecurityTests(BaseAzClothMixin, TestCase):
         self.assertEqual(buyer_client.get('/api/seller/products/').status_code, 403)
         self.assertEqual(buyer_client.get('/api/seller/store/').status_code, 403)
         self.assertEqual(buyer_client.get('/api/admin/dashboard/').status_code, 403)
-        self.assertEqual(buyer_client.get('/api/admin/invites/').status_code, 403)
+        self.assertEqual(buyer_client.get('/api/admin/applications/').status_code, 403)
 
 
 class UploadAndExcelSecurityTests(BaseAzClothMixin, TestCase):
@@ -733,34 +718,31 @@ class Wave3AdversarialAndLifecycleTests(BaseAzClothMixin, TestCase):
         anon = APIClient()
         admin_client = self.auth_client(self.admin)
 
-        # 1. Admin creates invite -> Seller verifies token, registers (remains INVITED), verifies OTP (becomes ACTIVE)
-        inv_res = admin_client.post('/api/admin/invites/', {'store_name': 'E2E Boutique'}, format='json')
-        self.assertEqual(inv_res.status_code, 201)
-        token = inv_res.json()['token']
-
-        verify_tok = anon.get(f'/api/auth/store-token-verify/?token={token}')
-        self.assertEqual(verify_tok.status_code, 200)
-        self.assertTrue(verify_tok.json()['valid'])
-
+        # 1. Seller registers publicly (store PENDING_EMAIL, hidden), verifies OTP.
+        #    Admin approval is not built yet (later task), so the store is activated directly here.
         s_reg = anon.post('/api/auth/store-register/', {
-            'token': token,
             'username': 'e2e_seller',
             'email': 'e2e_seller@example.com',
             'password': 'StrongPassword123!',
+            'first_name': 'E2E', 'last_name': 'Seller', 'terms_accepted': True,
+            'name': 'E2E Boutique',
+            'store_type': 'ONLINE',
             'whatsapp_number': '+994501234567',
             'instagram_url': 'https://instagram.com/e2eboutique',
-            'theme': 'boutique',
         }, format='json')
         self.assertEqual(s_reg.status_code, 201)
         e2e_store = Store.objects.get(name='E2E Boutique')
-        self.assertEqual(e2e_store.status, Store.STATUS_INVITED)
+        self.assertEqual(e2e_store.status, Store.STATUS_PENDING_EMAIL)
         self.assertEqual(anon.get(f'/api/stores/{e2e_store.slug}/').status_code, 404)
 
         seller_otp = mock_send.call_args.kwargs['otp']
         s_ver = anon.post('/api/auth/verify-email/', {'email': 'e2e_seller@example.com', 'otp': seller_otp}, format='json')
         self.assertEqual(s_ver.status_code, 200)
         e2e_store.refresh_from_db()
-        self.assertEqual(e2e_store.status, Store.STATUS_ACTIVE)
+        self.assertEqual(e2e_store.status, Store.STATUS_PENDING)  # OTP submits the application, never activates
+        self.assertEqual(anon.get(f'/api/stores/{e2e_store.slug}/').status_code, 404)
+        # Stand-in for admin approval so the rest of the lifecycle has an ACTIVE store.
+        Store.objects.filter(pk=e2e_store.pk).update(status=Store.STATUS_ACTIVE)
         seller_access = s_ver.json()['access']
 
         seller_client = APIClient()

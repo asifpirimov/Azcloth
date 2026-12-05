@@ -124,27 +124,24 @@ class StorePhoneWritePathTests(BaseAzClothMixin, TestCase):
 
     @patch('api.auth_views._send_otp_email')
     def test_store_register_normalises_and_rejects_whatsapp(self, mock_send):
-        store = Store.objects.create(name='Invite Phone', slug='invite-phone', status=Store.STATUS_INVITED)
-        inv = StoreInvitation.objects.create(store=store, token=str(uuid.uuid4()))
         anon = APIClient()
+        base = {
+            'username': 'phone_owner', 'email': 'phone_owner@example.com',
+            'password': 'StrongPassword123!',
+            'first_name': 'Phone', 'last_name': 'Owner', 'terms_accepted': True,
+            'name': 'Invite Phone', 'store_type': 'ONLINE',
+        }
 
-        bad = anon.post('/api/auth/store-register/', {
-            'token': inv.token, 'username': 'phone_owner', 'email': 'phone_owner@example.com',
-            'password': 'StrongPassword123!', 'whatsapp_number': 'hello',
-        }, format='json')
+        bad = anon.post('/api/auth/store-register/', {**base, 'whatsapp_number': 'hello'}, format='json')
         self.assertEqual(bad.status_code, 400)
         self.assertEqual(bad.json()['whatsapp_number'], [WHATSAPP_ERROR])
         self.assertFalse(User.objects.filter(username='phone_owner').exists())
-        inv.refresh_from_db()
-        self.assertFalse(inv.is_revoked)
+        self.assertFalse(Store.objects.filter(name='Invite Phone').exists())
 
         cache.clear()
-        ok = anon.post('/api/auth/store-register/', {
-            'token': inv.token, 'username': 'phone_owner', 'email': 'phone_owner@example.com',
-            'password': 'StrongPassword123!', 'whatsapp_number': '050 123 45 67',
-        }, format='json')
+        ok = anon.post('/api/auth/store-register/', {**base, 'whatsapp_number': '050 123 45 67'}, format='json')
         self.assertEqual(ok.status_code, 201, ok.content)
-        store.refresh_from_db()
+        store = Store.objects.get(name='Invite Phone')
         self.assertEqual(store.whatsapp_number, '994501234567')
 
 

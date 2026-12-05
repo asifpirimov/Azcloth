@@ -23,10 +23,9 @@ from .auth_views import (
     RegisterView,
     ResendOTPView,
     StoreRegisterView,
-    StoreTokenVerifyView,
     VerifyEmailView,
 )
-from .seller_views import SellerProductViewSet, SellerStatisticsView, SellerStoreView
+from .seller_views import SellerProductViewSet, SellerStatisticsView, SellerStoreResubmitView, SellerStoreView
 from .admin_views import (
     AdminDashboardView,
     AdminProductReportActionView,
@@ -34,7 +33,11 @@ from .admin_views import (
     AdminReviewActionView,
     AdminStoreReportActionView,
     AdminStoreStatusToggleView,
-    StoreInvitationView,
+)
+from .admin_application_views import (
+    AdminApplicationDecisionView,
+    AdminApplicationDetailView,
+    AdminApplicationListView,
 )
 
 router = DefaultRouter()
@@ -48,6 +51,7 @@ urlpatterns = [
     path('sitemap-data/', SitemapDataView.as_view(), name='api_sitemap_data'),
 
     path('seller/store/', SellerStoreView.as_view(), name='seller_store'),
+    path('seller/store/resubmit/', SellerStoreResubmitView.as_view(), name='seller_store_resubmit'),
     path('seller/statistics/', SellerStatisticsView.as_view(), name='seller_statistics'),
     path('', include(router.urls)),
     path('products/<slug:slug>/reviews/', ProductReviewListCreateAPIView.as_view(), name='product_reviews'),
@@ -66,9 +70,10 @@ urlpatterns = [
     path('auth/password-reset/request/', PasswordResetRequestView.as_view(), name='auth_password_reset_request'),
     path('auth/password-reset/confirm/', PasswordResetConfirmView.as_view(), name='auth_password_reset_confirm'),
     path('auth/store-register/', StoreRegisterView.as_view(), name='store_register'),
-    path('auth/store-token-verify/', StoreTokenVerifyView.as_view(), name='store_token_verify'),
 
-    path('admin/invites/', StoreInvitationView.as_view(), name='admin_invites'),
+    path('admin/applications/', AdminApplicationListView.as_view(), name='admin_applications'),
+    path('admin/applications/<int:store_id>/', AdminApplicationDetailView.as_view(), name='admin_application_detail'),
+    path('admin/applications/<int:store_id>/decision/', AdminApplicationDecisionView.as_view(), name='admin_application_decision'),
     path('admin/reports/', AdminReportListView.as_view(), name='admin_reports'),
     path('admin/reports/<int:pk>/action/', AdminStoreReportActionView.as_view(), name='admin_store_report_action'),
     path('admin/dashboard/', AdminDashboardView.as_view(), name='admin_dashboard'),

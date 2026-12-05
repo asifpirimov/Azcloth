@@ -2,63 +2,14 @@ from rest_framework import viewsets, permissions, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from django.utils import timezone
-from django.utils.text import slugify
 from django.db.models import Count, Sum
-from apps.stores.models import Store, StoreInvitation, StoreReport
+from apps.stores.models import Store, StoreReport
 from apps.products.models import Product
 from api.serializers import StoreReportSerializer
 
 class IsAdmin(permissions.BasePermission):
     def has_permission(self, request, view):
         return bool(request.user and request.user.is_authenticated and request.user.is_admin_role())
-
-class StoreInvitationView(APIView):
-    permission_classes = [IsAdmin]
-
-    def get(self, request):
-        # List all active invitations
-        invites = StoreInvitation.objects.select_related('store').filter(is_revoked=False, store__status=Store.STATUS_INVITED)
-        data = [
-            {
-                'store_name': inv.store.name,
-                'token': inv.token,
-                'created_at': inv.created_at,
-            }
-            for inv in invites
-        ]
-        return Response(data)
-
-    def post(self, request):
-        store_name = request.data.get('store_name')
-        if not store_name:
-            return Response({'error': 'Mağaza adı qeyd edilməlidir.'}, status=status.HTTP_400_BAD_REQUEST)
-        
-        base_slug = slugify(store_name)
-        slug = base_slug
-        counter = 1
-        while Store.objects.filter(slug=slug).exists():
-            slug = f"{base_slug}-{counter}"
-            counter += 1
-
-        store = Store.objects.create(
-            name=store_name,
-            slug=slug,
-            status=Store.STATUS_INVITED
-        )
-
-        invitation = StoreInvitation.objects.create(
-            store=store,
-            token=StoreInvitation.generate_token()
-        )
-        
-        from .admin_views import log_audit
-        log_audit(request.user, 'invite_store', 'Store', store.id)
-
-        return Response({
-            'store_name': store.name,
-            'token': invitation.token,
-            'created_at': invitation.created_at
-        }, status=status.HTTP_201_CREATED)
 
 class AdminReportListView(APIView):
     permission_classes = [IsAdmin]
@@ -85,7 +36,7 @@ class AdminStoreStatusToggleView(APIView):
             if not reason:
                 return Response({'error': 'Dondurmaq üçün səbəb qeyd edilməlidir.'}, status=400)
             # Only live (ACTIVE) or hidden (INACTIVE) stores can be suspended. Allowing
-            # INVITED here would let suspend -> activate bypass the invite OTP flow.
+            # INVITED here would let suspend -> activate bypass approval.
             suspended = Store.objects.filter(
                 pk=store.pk, status__in=(Store.STATUS_ACTIVE, Store.STATUS_INACTIVE),
             ).update(status=Store.STATUS_SUSPENDED, suspension_reason=reason, updated_at=timezone.now())
@@ -97,8 +48,8 @@ class AdminStoreStatusToggleView(APIView):
             store.status, store.suspension_reason = Store.STATUS_SUSPENDED, reason
             log_audit(request.user, 'suspend_store', 'Store', store.id, {'reason': reason})
         elif action == 'activate':
-            # Reactivation is only for hidden (INACTIVE) or SUSPENDED stores. INVITED
-            # stores become ACTIVE solely through the invite OTP flow (Founder K2).
+            # Reactivation is only for hidden (INACTIVE) or SUSPENDED stores. New
+            # stores become ACTIVE solely through application approval.
             reactivatable = (Store.STATUS_INACTIVE, Store.STATUS_SUSPENDED)
             activated = Store.objects.filter(pk=store.pk, status__in=reactivatable).update(
                 status=Store.STATUS_ACTIVE, suspension_reason='', updated_at=timezone.now(),
@@ -109,6 +60,8 @@ class AdminStoreStatusToggleView(APIView):
                     msg = 'Mağaza artıq aktivdir.'
                 elif current == Store.STATUS_INVITED:
                     msg = 'Dəvət edilmiş mağaza yalnız sahibi qeydiyyatı tamamladıqda aktivləşir.'
+                elif current in (Store.STATUS_PENDING_EMAIL, Store.STATUS_PENDING, Store.STATUS_REJECTED):
+                    msg = 'Yeni mağaza yalnız müraciət təsdiqlənərək aktivləşdirilir.'
                 else:
                     msg = 'Bu statusdakı mağazanı aktivləşdirmək olmaz.'
                 return Response({'error': msg, 'status': current}, status=status.HTTP_409_CONFLICT)
@@ -155,6 +108,7 @@ class AdminDashboardView(APIView):
             'total_stores': total_stores,
             'total_products': total_products,
             'total_value': float(total_value),
+            'pending_applications': Store.objects.filter(status=Store.STATUS_PENDING).count(),
             'stores': stores_data,
         })
 

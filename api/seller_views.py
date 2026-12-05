@@ -12,6 +12,9 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.products.models import Category, Product, ProductImage, ProductReview, ProductVariant
+from apps.stores.applications import (
+    clean_application_fields, promote_verified_seller, snapshot, submit_application,
+)
 from apps.stores.models import Store
 from .serializers import (
     PUBLISH_REQUIRES_IMAGE_MSG,
@@ -55,21 +58,26 @@ class SellerProductViewSet(viewsets.ModelViewSet):
             return Product.objects.none()
         return Product.objects.filter(store=user_stores.first()).select_related('category', 'store').prefetch_related('variants', 'images', 'reviews')
 
-    def _ensure_store_not_suspended(self, store):
-        if store and store.status == Store.STATUS_SUSPENDED:
+    def _ensure_store_can_sell(self, store):
+        """Only ACTIVE/INACTIVE stores may write products; others get 403."""
+        if not store:
+            return
+        if store.status == Store.STATUS_SUSPENDED:
             raise PermissionDenied("Mağazanız dayandırıldığı üçün məhsul əməliyyatları məhdudlaşdırılıb.")
+        if store.status not in (Store.STATUS_ACTIVE, Store.STATUS_INACTIVE):
+            raise PermissionDenied("Mağazanız təsdiqləndikdən sonra məhsul əlavə edə bilərsiniz.")
 
     def create(self, request, *args, **kwargs):
-        # Check suspension before payload validation so a suspended seller always
+        # Check the selling gate before payload validation so a suspended seller always
         # gets 403, whatever they send.
-        self._ensure_store_not_suspended(request.user.stores.first())
+        self._ensure_store_can_sell(request.user.stores.first())
         return super().create(request, *args, **kwargs)
 
     def perform_create(self, serializer):
         store = self.request.user.stores.first()
         if not store:
             raise ValidationError("Mağaza tapılmadı.")
-        self._ensure_store_not_suspended(store)
+        self._ensure_store_can_sell(store)
 
         additional_images = self.request.FILES.getlist('additional_images')
         if len(additional_images) > 10:
@@ -83,12 +91,12 @@ class SellerProductViewSet(viewsets.ModelViewSet):
                 ProductImage.objects.create(product=product, image=img)
 
     def perform_destroy(self, instance):
-        self._ensure_store_not_suspended(instance.store)
+        self._ensure_store_can_sell(instance.store)
         instance.delete()
 
     def partial_update(self, request, *args, **kwargs):
         product = self.get_object()
-        self._ensure_store_not_suspended(product.store)
+        self._ensure_store_can_sell(product.store)
 
         has_name_update = 'name' in request.data
         clean_name = None
@@ -277,7 +285,7 @@ class SellerProductViewSet(viewsets.ModelViewSet):
         store = request.user.stores.first()
         if not store:
             return Response({"error": "Mağaza tapılmadı."}, status=404)
-        self._ensure_store_not_suspended(store)
+        self._ensure_store_can_sell(store)
 
         try:
             import pandas as pd
@@ -384,13 +392,30 @@ class SellerStoreView(APIView):
         store = request.user.stores.first()
         if not store:
             return Response({"error": "Mağaza tapılmadı"}, status=404)
-        serializer = StoreSerializer(store, context={'request': request})
-        return Response(serializer.data)
+        if store.status == Store.STATUS_PENDING_EMAIL and request.user.is_email_verified:
+            # Self-heal: the email was verified by a route that did not submit
+            # the application yet. Moves only PENDING_EMAIL -> PENDING.
+            promote_verified_seller(request.user)
+            store = request.user.stores.first()
+        data = dict(StoreSerializer(store, context={'request': request}).data)
+        # Owner-only history; never the admin_note or the stored data snapshot.
+        data['application'] = list(
+            store.applications.order_by('submitted_at', 'id').values(
+                'submitted_at', 'decision', 'decided_at', 'rejection_reason',
+            )
+        )
+        return Response(data)
 
     def patch(self, request):
         store = request.user.stores.first()
         if not store:
             return Response({"error": "Mağaza tapılmadı"}, status=404)
+
+        if store.status in [Store.STATUS_PENDING_EMAIL, Store.STATUS_PENDING]:
+            return Response(
+                {"error": "Müraciətiniz yoxlanılır. Bu müddətdə dəyişiklik etmək olmaz."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
 
         if store.status in [Store.STATUS_SUSPENDED, Store.STATUS_INVITED]:
             return Response(
@@ -458,8 +483,47 @@ class SellerStoreView(APIView):
         }
         serializer = SellerStoreUpdateSerializer(store, data=text_fields, partial=True)
         serializer.is_valid(raise_exception=True)
-        store = serializer.save(**image_updates)
+        # Application fields get the shared partial validation; ONLINE clears
+        # the address fields. Only keys actually sent are validated.
+        app_keys = ('store_type', 'city', 'district', 'other_url')
+        app_data = {key: text_fields[key] for key in app_keys if key in text_fields}
+        app_updates = clean_application_fields(app_data, partial=True) if app_data else {}
+        # Write only the edited columns: a whole-row save would write back the
+        # status read at request start and undo a concurrent admin decision.
+        updates = {**serializer.validated_data, **image_updates, **app_updates}
+        for key, value in updates.items():
+            setattr(store, key, value)
+        store.save(update_fields=[*updates, 'updated_at'])
+        store.refresh_from_db(fields=['status', 'suspension_reason'])
         return Response(StoreSerializer(store, context={'request': request}).data)
+
+
+class SellerStoreResubmitView(APIView):
+    """POST /api/seller/store/resubmit/: send a corrected, rejected application again."""
+    permission_classes = [IsSeller]
+
+    def post(self, request):
+        store = request.user.stores.first()
+        if not store:
+            return Response({"error": "Mağaza tapılmadı"}, status=404)
+        if store.status != Store.STATUS_REJECTED:
+            return Response(
+                {"error": "Yalnız rədd edilmiş müraciət yenidən göndərilə bilər."}, status=400,
+            )
+        # Raises 400 with field errors before any status change.
+        clean_application_fields(snapshot(store))
+        with transaction.atomic():
+            moved = Store.objects.filter(pk=store.pk, status=Store.STATUS_REJECTED).update(
+                status=Store.STATUS_PENDING, updated_at=timezone.now(),
+            )
+            if moved != 1:
+                return Response(
+                    {"error": "Mağazanın statusu dəyişib. Səhifəni yeniləyin."},
+                    status=status.HTTP_409_CONFLICT,
+                )
+            store.status = Store.STATUS_PENDING
+            submit_application(store, request.user)
+        return Response({"status": Store.STATUS_PENDING})
 
 
 class SellerStatisticsView(APIView):

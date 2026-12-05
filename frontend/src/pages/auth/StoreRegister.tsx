@@ -1,20 +1,37 @@
-import React, { useState, useEffect } from 'react';
-import { useSearchParams, useNavigate, Link } from 'react-router-dom';
+import React, { useState } from 'react';
+import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { Store, CheckCircle, AlertCircle, Eye } from 'lucide-react';
+import { Store, Globe, MapPin } from 'lucide-react';
 import { OtpStep } from '../../components/OtpStep';
 import { SEO } from '../../components/SEO';
-import { SupportHelpLink } from '../../components/SupportHelpLink';
 import { WhatsAppCard } from '../../components/WhatsAppCard';
-import { PLACEHOLDER_IMAGE } from '../../utils/url';
-import { parseApiError } from '../../utils/apiErrors';
+import { parseApiError, errorMessage } from '../../utils/apiErrors';
 
-const INLINE_ERROR_FIELDS = ['username', 'email', 'password', 'whatsapp_number', 'instagram_url'] as const;
+const INLINE_ERROR_FIELDS = [
+  'first_name',
+  'last_name',
+  'username',
+  'email',
+  'password',
+  'name',
+  'whatsapp_number',
+  'store_type',
+  'city',
+  'district',
+  'address',
+  'instagram_url',
+  'tiktok_url',
+  'other_url',
+  'description',
+  'terms_accepted',
+] as const;
 
 const inputClass = (hasError: boolean) =>
-  `w-full bg-gray-50 border rounded-xl px-4 py-3 outline-none transition ${
+  `w-full bg-gray-50 border rounded-xl px-4 py-3 text-base outline-none transition ${
     hasError ? 'border-red-400 focus:border-red-500' : 'border-gray-200 focus:border-orange-500'
   }`;
+
+const labelClass = 'block text-xs font-bold text-gray-500 mb-2 uppercase tracking-wider';
 
 const FieldError = ({ id, text }: { id: string; text?: string }) =>
   text ? (
@@ -23,180 +40,73 @@ const FieldError = ({ id, text }: { id: string; text?: string }) =>
     </p>
   ) : null;
 
-const ThemePreview = ({ theme, storeName }: { theme: string, storeName: string }) => {
-  const cover = PLACEHOLDER_IMAGE;
-  const logo = "https://ui-avatars.com/api/?name=" + (storeName || 'Mağaza') + "&background=random";
-
-  return (
-    <div className="w-full h-[600px] bg-gray-100 rounded-[2rem] border-[12px] border-gray-900 overflow-hidden relative shadow-2xl hidden lg:block">
-      {/* Top browser bar */}
-      <div className="h-6 bg-gray-900 w-full flex items-center px-4 gap-1.5 absolute top-0 z-50">
-        <div className="w-2.5 h-2.5 rounded-full bg-red-500"></div>
-        <div className="w-2.5 h-2.5 rounded-full bg-yellow-500"></div>
-        <div className="w-2.5 h-2.5 rounded-full bg-green-500"></div>
-      </div>
-      <div className="pt-6 w-full h-full overflow-y-auto overflow-x-hidden bg-white no-scrollbar pointer-events-none select-none">
-        
-        {theme === 'modern' && (
-          <div className="bg-gray-50 min-h-full pb-10">
-            <div className="h-40 w-full relative">
-              <img src={cover} className="w-full h-full object-cover" />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent"></div>
-            </div>
-            <div className="px-6 -mt-16 relative">
-              <div className="bg-white rounded-2xl p-6 shadow-xl flex flex-col items-center text-center">
-                <img src={logo} className="w-20 h-20 rounded-xl shadow-lg border-4 border-white bg-white object-cover -mt-12 mb-3" />
-                <h1 className="text-2xl font-bold text-gray-900 tracking-tight">{storeName}</h1>
-                <p className="text-xs text-gray-500 mt-2">Dəbdəbəli və müasir stil</p>
-                <div className="flex gap-2 mt-4">
-                  <div className="h-8 w-24 bg-gray-100 rounded-xl"></div>
-                  <div className="h-8 w-24 bg-pink-50 rounded-xl"></div>
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-4 mt-8">
-                {[1,2,3,4].map(i => (
-                  <div key={i} className="bg-white rounded-xl aspect-[3/4] shadow-sm overflow-hidden">
-                    <div className="w-full h-[70%] bg-gray-200"></div>
-                    <div className="p-3"><div className="h-3 w-2/3 bg-gray-200 rounded"></div></div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        )}
-
-        {theme === 'minimal' && (
-          <div className="bg-white min-h-full px-6 py-10">
-            <div className="flex flex-col items-center">
-              <img src={logo} className="w-16 h-16 rounded-full object-cover mb-6 border border-gray-200 p-1" />
-              <h1 className="text-3xl font-light tracking-widest uppercase mb-6 text-center text-gray-900">{storeName}</h1>
-              <div className="w-full aspect-video overflow-hidden mb-8 rounded-sm">
-                <img src={cover} className="w-full h-full object-cover grayscale" />
-              </div>
-              <div className="flex gap-6 border-t border-gray-100 pt-6 w-full justify-center">
-                <div className="h-3 w-16 bg-gray-200"></div>
-                <div className="h-3 w-16 bg-gray-200"></div>
-              </div>
-              <div className="grid grid-cols-2 gap-4 mt-8 w-full">
-                {[1,2].map(i => (
-                  <div key={i} className="aspect-square bg-gray-100 rounded-sm"></div>
-                ))}
-              </div>
-            </div>
-          </div>
-        )}
-
-        {theme === 'boutique' && (
-          <div className="bg-[#FAF7F2] min-h-full font-serif text-center pb-10">
-            <div className="relative h-64 w-full">
-              <img src={cover} className="w-full h-full object-cover" />
-              <div className="absolute inset-0 bg-[#FAF7F2]/40 backdrop-blur-sm"></div>
-              <div className="absolute inset-0 flex flex-col justify-center items-center">
-                <div className="bg-white/80 p-4 rounded-full shadow-xl mb-4">
-                  <img src={logo} className="w-16 h-16 rounded-full object-cover" />
-                </div>
-                <h1 className="text-4xl text-rose-950 drop-shadow-sm">{storeName}</h1>
-              </div>
-            </div>
-            <div className="px-6 py-8">
-              <p className="text-rose-950/70 italic text-sm mb-6">"Xüsusi kolleksiya"</p>
-              <div className="grid grid-cols-2 gap-4">
-                {[1,2,3,4].map(i => (
-                  <div key={i} className="bg-white aspect-[3/4] rounded-t-full shadow-sm border border-rose-100"></div>
-                ))}
-              </div>
-            </div>
-          </div>
-        )}
-
-        {theme === 'classic' && (
-          <div className="bg-[#f4f4f4] min-h-full">
-            <div className="bg-[#1a202c] text-white p-8 relative flex flex-col items-center">
-              <div className="absolute inset-0 opacity-30">
-                <img src={cover} className="w-full h-full object-cover" />
-                <div className="absolute inset-0 bg-gradient-to-t from-[#1a202c] to-transparent"></div>
-              </div>
-              <div className="relative z-10 text-center flex flex-col items-center pt-4">
-                <img src={logo} className="w-20 h-20 rounded-lg border-4 border-[#1a202c] shadow-lg bg-white mb-4 object-cover" />
-                <h1 className="text-3xl font-bold font-serif tracking-wide">{storeName}</h1>
-                <div className="flex gap-2 mt-4">
-                  <div className="h-6 w-24 bg-white/20 rounded border border-white/20"></div>
-                </div>
-              </div>
-            </div>
-            <div className="p-6">
-              <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-200">
-                <div className="h-5 w-40 bg-gray-200 rounded mb-6 border-l-4 border-[#1a202c]"></div>
-                <div className="grid grid-cols-2 gap-4">
-                  {[1,2].map(i => (
-                    <div key={i} className="aspect-square bg-gray-100 rounded-lg"></div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-
-      </div>
+const SectionTitle = ({ children }: { children: React.ReactNode }) => (
+  <div className="relative mt-4 mb-1">
+    <div className="absolute inset-0 flex items-center">
+      <div className="w-full border-t border-gray-200"></div>
     </div>
-  );
+    <div className="relative flex justify-center">
+      <span className="px-2 bg-white text-gray-500 font-bold uppercase tracking-wider text-xs">{children}</span>
+    </div>
+  </div>
+);
+
+type StoreType = '' | 'ONLINE' | 'PHYSICAL';
+
+const initialForm = {
+  first_name: '',
+  last_name: '',
+  username: '',
+  email: '',
+  password: '',
+  name: '',
+  whatsapp_number: '',
+  store_type: '' as StoreType,
+  city: '',
+  district: '',
+  address: '',
+  instagram_url: '',
+  tiktok_url: '',
+  other_url: '',
+  description: '',
+  terms_accepted: false,
 };
 
 export const StoreRegister = () => {
-  const [searchParams] = useSearchParams();
-  const token = searchParams.get('token');
   const navigate = useNavigate();
   const { login } = useAuth();
 
-  const [validating, setValidating] = useState(() => Boolean(token));
-  const [valid, setValid] = useState(false);
-  const [storeName, setStoreName] = useState('');
-  
   const [step, setStep] = useState<'register' | 'otp'>('register');
   const [otp, setOtp] = useState('');
-  
-  const [formData, setFormData] = useState({
-    username: '',
-    email: '',
-    password: '',
-    whatsapp_number: '',
-    instagram_url: '',
-    theme: 'modern',
-  });
-  
+  const [formData, setFormData] = useState(initialForm);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
-  useEffect(() => {
-    if (!token) {
-      return;
-    }
-
-    // Verify token validity
-    fetch(`${import.meta.env.VITE_API_URL}/api/auth/store-token-verify/?token=${encodeURIComponent(token)}`)
-      .then(res => res.json())
-      .then(data => {
-        if (data.valid) {
-          setValid(true);
-          setStoreName(data.store_name);
-        } else {
-          setError(data.error);
-        }
-      })
-      .catch(() => setError('Serverlə əlaqə yaradıla bilmədi.'))
-      .finally(() => setValidating(false));
-  }, [token]);
-
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setFormData({ ...formData, [e.target.name]: e.target.value });
-    if (fieldErrors[e.target.name]) {
+  const clearFieldError = (name: string) => {
+    if (fieldErrors[name]) {
       setFieldErrors((prev) => {
         const next = { ...prev };
-        delete next[e.target.name];
+        delete next[name];
         return next;
       });
     }
+  };
+
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+    const { name, value } = e.target;
+    setFormData((prev) => ({ ...prev, [name]: value }));
+    clearFieldError(name);
+  };
+
+  const setStoreType = (value: 'ONLINE' | 'PHYSICAL') => {
+    setFormData((prev) => ({ ...prev, store_type: value }));
+    clearFieldError('store_type');
+  };
+
+  const handleTermsChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    setFormData((prev) => ({ ...prev, terms_accepted: e.target.checked }));
+    clearFieldError('terms_accepted');
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -205,28 +115,32 @@ export const StoreRegister = () => {
     setError('');
     setFieldErrors({});
 
+    const isPhysical = formData.store_type === 'PHYSICAL';
+    const payload = {
+      ...formData,
+      city: isPhysical ? formData.city : '',
+      district: isPhysical ? formData.district : '',
+      address: isPhysical ? formData.address : '',
+    };
+
     try {
       const res = await fetch(`${import.meta.env.VITE_API_URL}/api/auth/store-register/`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ...formData,
-          token
-        })
+        body: JSON.stringify(payload),
       });
 
       const data = await res.json().catch(() => ({}));
 
       if (!res.ok) {
-        const parsed = parseApiError(data, 'Qeydiyyat zamanı xəta baş verdi.', INLINE_ERROR_FIELDS);
+        const parsed = parseApiError(data, 'Müraciət zamanı xəta baş verdi.', INLINE_ERROR_FIELDS);
         setFieldErrors(parsed.fields);
         throw new Error(parsed.message);
       }
 
       setStep('otp');
-      
-    } catch (err: any) {
-      setError(err.message);
+    } catch (err: unknown) {
+      setError(errorMessage(err, 'Müraciət zamanı xəta baş verdi.'));
     } finally {
       setLoading(false);
     }
@@ -241,11 +155,11 @@ export const StoreRegister = () => {
       const res = await fetch(`${import.meta.env.VITE_API_URL}/api/auth/verify-email/`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: formData.email, otp })
+        body: JSON.stringify({ email: formData.email, otp }),
       });
 
       const data = await res.json();
-      
+
       if (!res.ok) {
         throw new Error(data.error || 'OTP xətası.');
       }
@@ -259,260 +173,288 @@ export const StoreRegister = () => {
     }
   };
 
-  if (validating) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-[#fcfbf8]">
-        <SEO title="Link Yoxlanılır" noindex={true} />
-        <p className="text-gray-500 font-medium">Link yoxlanılır...</p>
-      </div>
-    );
-  }
-
-  if (!valid) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-[#fcfbf8] px-4">
-        <SEO title="Etibarsız Link" noindex={true} />
-        <div className="bg-white rounded-3xl border border-gray-100 p-10 max-w-md w-full text-center shadow-sm">
-          <AlertCircle size={48} className="text-red-500 mx-auto mb-6" />
-          <h1 className="font-serif text-2xl font-bold text-gray-900 mb-4">Etibarsız Link</h1>
-          <p className="text-gray-600 mb-8">
-            {error || 'Bu dəvət linki etibarsızdır və ya artıq istifadə edilib.'}
-          </p>
-          <Link to="/" className="text-orange-500 font-bold hover:underline mb-4 block">
-            Ana səhifəyə qayıt
-          </Link>
-          <SupportHelpLink
-            message="Salam, mağaza qeydiyyatı linkim işləmir."
-            lead="Link işləmirsə"
-            className="text-sm text-gray-500 hover:text-gray-900 transition"
-          />
-        </div>
-      </div>
-    );
-  }
-
   if (step === 'otp') {
     return (
       <>
         <SEO title="E-poçt Təsdiqi" noindex={true} />
         <OtpStep
           email={formData.email}
-        error={error}
-        setError={setError}
-        loading={loading}
-        otp={otp}
-        setOtp={setOtp}
-        onSubmit={handleOtpSubmit}
-        apiBase={import.meta.env.VITE_API_URL}
+          error={error}
+          setError={setError}
+          loading={loading}
+          otp={otp}
+          setOtp={setOtp}
+          onSubmit={handleOtpSubmit}
+          apiBase={import.meta.env.VITE_API_URL}
         />
       </>
     );
   }
 
+  const isPhysical = formData.store_type === 'PHYSICAL';
+
+  const textField = (
+    key: 'first_name' | 'last_name' | 'username' | 'email' | 'password' | 'name' | 'city' | 'district' | 'address',
+    label: string,
+    opts: {
+      type?: string;
+      placeholder?: string;
+      autoComplete?: string;
+      inputMode?: React.HTMLAttributes<HTMLInputElement>['inputMode'];
+      required?: boolean;
+      noCaps?: boolean;
+    } = {}
+  ) => {
+    const id = `store-reg-${key}`;
+    const err = fieldErrors[key];
+    return (
+      <div>
+        <label htmlFor={id} className={labelClass}>{label}</label>
+        <input
+          id={id}
+          name={key}
+          type={opts.type || 'text'}
+          value={formData[key]}
+          onChange={handleChange}
+          autoComplete={opts.autoComplete}
+          inputMode={opts.inputMode}
+          autoCapitalize={opts.noCaps ? 'none' : undefined}
+          autoCorrect={opts.noCaps ? 'off' : undefined}
+          spellCheck={opts.noCaps ? false : undefined}
+          aria-invalid={Boolean(err)}
+          aria-describedby={err ? `${id}-error` : undefined}
+          className={inputClass(Boolean(err))}
+          placeholder={opts.placeholder}
+          required={opts.required !== false}
+        />
+        <FieldError id={`${id}-error`} text={err} />
+      </div>
+    );
+  };
+
+  const urlField = (key: 'instagram_url' | 'tiktok_url' | 'other_url', label: string, placeholder: string) => {
+    const id = `store-reg-${key}`;
+    const err = fieldErrors[key];
+    return (
+      <div>
+        <label htmlFor={id} className={labelClass}>{label}</label>
+        <input
+          id={id}
+          name={key}
+          type="text"
+          inputMode="url"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          value={formData[key]}
+          onChange={handleChange}
+          aria-invalid={Boolean(err)}
+          aria-describedby={err ? `${id}-error` : undefined}
+          className={inputClass(Boolean(err))}
+          placeholder={placeholder}
+        />
+        <FieldError id={`${id}-error`} text={err} />
+      </div>
+    );
+  };
+
+  const storeTypeOptions: { value: 'ONLINE' | 'PHYSICAL'; title: string; desc: string; Icon: typeof Globe }[] = [
+    { value: 'ONLINE', title: 'Onlayn', desc: 'Yalnız internet üzərindən', Icon: Globe },
+    { value: 'PHYSICAL', title: 'Fiziki mağaza', desc: 'Ünvanı olan mağaza', Icon: MapPin },
+  ];
+
   return (
-    <div className="min-h-screen bg-[#fcfbf8] px-4 py-6 sm:py-12 flex justify-center items-center">
-      <SEO title="Mağaza Qeydiyyatı" noindex={true} />
-      <div className="max-w-6xl w-full flex gap-12 items-center">
-        
-        {/* Left Side: Form */}
-        <div className="bg-white rounded-3xl border border-gray-100 p-6 sm:p-10 max-w-xl w-full shadow-xl flex-1">
-          <div className="text-center mb-8">
-            <div className="w-16 h-16 bg-orange-100 text-orange-500 rounded-full flex items-center justify-center mx-auto mb-6">
-              <Store size={32} />
-            </div>
-            <h1 className="font-serif text-2xl font-bold text-gray-900 mb-2">Mağaza Qeydiyyatı</h1>
-            <p className="text-gray-600">
-              Siz <strong className="text-gray-900">{storeName}</strong> mağazası üçün dəvət edilmisiniz.
+    <div className="min-h-screen bg-[#fcfbf8] px-4 py-6 sm:py-12 flex justify-center">
+      <SEO title="Mağaza Müraciəti" noindex={true} />
+      <div className="bg-white rounded-3xl border border-gray-100 p-5 sm:p-10 max-w-xl w-full shadow-xl self-start min-w-0">
+        <div className="text-center mb-8">
+          <div className="w-16 h-16 bg-orange-100 text-orange-500 rounded-full flex items-center justify-center mx-auto mb-6">
+            <Store size={32} />
+          </div>
+          <h1 className="font-serif text-2xl font-bold text-gray-900 mb-2">Mağaza yarat</h1>
+          <p className="text-gray-600">
+            Məlumatlarınızı doldurun. Müraciətiniz yoxlandıqdan sonra mağazanız aktivləşdiriləcək.
+          </p>
+        </div>
+
+        {error && (
+          <div role="alert" className="mb-6 p-4 bg-red-50 text-red-600 rounded-xl text-sm font-medium text-center">
+            {error}
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit} className="flex flex-col gap-5" noValidate={false}>
+          <SectionTitle>Hesab məlumatları</SectionTitle>
+
+          {textField('first_name', 'Ad', { autoComplete: 'given-name', placeholder: 'Aysel' })}
+          {textField('last_name', 'Soyad', { autoComplete: 'family-name', placeholder: 'Məmmədova' })}
+          {textField('username', 'İstifadəçi adı', {
+            autoComplete: 'username',
+            placeholder: 'zara_baku',
+            noCaps: true,
+          })}
+          {textField('email', 'Email', {
+            type: 'email',
+            autoComplete: 'email',
+            inputMode: 'email',
+            placeholder: 'shop@example.com',
+            noCaps: true,
+          })}
+          {textField('password', 'Şifrə', {
+            type: 'password',
+            autoComplete: 'new-password',
+            placeholder: '••••••••',
+          })}
+
+          <SectionTitle>Mağaza məlumatları</SectionTitle>
+
+          {textField('name', 'Mağaza adı', { placeholder: 'Zara Baku' })}
+
+          <div>
+            <label htmlFor="store-reg-whatsapp_number" className={labelClass}>WhatsApp nömrəsi</label>
+            <input
+              id="store-reg-whatsapp_number"
+              type="tel"
+              inputMode="tel"
+              autoComplete="tel"
+              name="whatsapp_number"
+              value={formData.whatsapp_number}
+              onChange={handleChange}
+              aria-invalid={Boolean(fieldErrors.whatsapp_number)}
+              aria-describedby={
+                fieldErrors.whatsapp_number
+                  ? 'store-reg-whatsapp_number-error store-reg-whatsapp-hint'
+                  : 'store-reg-whatsapp-hint'
+              }
+              className={inputClass(Boolean(fieldErrors.whatsapp_number))}
+              placeholder="050 123 45 67"
+              required
+            />
+            <p id="store-reg-whatsapp-hint" className="mt-1.5 text-xs text-gray-500">
+              Alıcılar sizə bu nömrə ilə WhatsApp-da yazacaq.
             </p>
+            <FieldError id="store-reg-whatsapp_number-error" text={fieldErrors.whatsapp_number} />
           </div>
 
-          {error && (
-            <div className="mb-6 p-4 bg-red-50 text-red-600 rounded-xl text-sm font-medium text-center">
-              {error}
+          <fieldset
+            aria-describedby={fieldErrors.store_type ? 'store-reg-store_type-error' : undefined}
+            className="min-w-0"
+          >
+            <legend className={labelClass}>Mağaza növü</legend>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {storeTypeOptions.map(({ value, title, desc, Icon }) => {
+                const selected = formData.store_type === value;
+                return (
+                  <label
+                    key={value}
+                    className={`relative flex items-center gap-3 min-h-[56px] border-2 rounded-xl p-4 cursor-pointer transition ${
+                      selected
+                        ? 'border-orange-500 bg-orange-50/40 ring-2 ring-orange-500/20'
+                        : fieldErrors.store_type
+                          ? 'border-red-300 hover:bg-gray-50'
+                          : 'border-gray-100 hover:border-gray-300 hover:bg-gray-50'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="store_type"
+                      value={value}
+                      checked={selected}
+                      onChange={() => setStoreType(value)}
+                      className="sr-only"
+                      required
+                    />
+                    <span
+                      className={`shrink-0 w-10 h-10 rounded-lg flex items-center justify-center ${
+                        selected ? 'bg-orange-500 text-white' : 'bg-gray-100 text-gray-500'
+                      }`}
+                    >
+                      <Icon size={20} />
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block font-bold text-gray-900 text-sm">{title}</span>
+                      <span className="block text-xs text-gray-500 font-medium">{desc}</span>
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+            <FieldError id="store-reg-store_type-error" text={fieldErrors.store_type} />
+          </fieldset>
+
+          {isPhysical && (
+            <div className="flex flex-col gap-5">
+              {textField('city', 'Şəhər', { autoComplete: 'address-level2', placeholder: 'Bakı' })}
+              {textField('district', 'Rayon/ərazi', { placeholder: 'Nəsimi' })}
+              {textField('address', 'Tam ünvan', { autoComplete: 'street-address', placeholder: 'Küçə, bina, mərtəbə' })}
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className="flex flex-col gap-5">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label htmlFor="store-reg-username" className="block text-xs font-bold text-gray-500 mb-2 uppercase tracking-wider">İstifadəçi adı</label>
-                <input
-                  id="store-reg-username"
-                  autoComplete="username"
-                  autoCapitalize="none"
-                  autoCorrect="off"
-                  spellCheck={false}
-                  type="text"
-                  name="username"
-                  value={formData.username}
-                  onChange={handleChange}
-                  aria-invalid={Boolean(fieldErrors.username)}
-                  aria-describedby={fieldErrors.username ? 'store-reg-username-error' : undefined}
-                  className={inputClass(Boolean(fieldErrors.username))}
-                  placeholder="zara_baku"
-                  required
-                />
-                <FieldError id="store-reg-username-error" text={fieldErrors.username} />
-              </div>
+          <SectionTitle>Sosial şəbəkələr</SectionTitle>
+          <p className="text-xs text-gray-500 -mt-2 text-center">İstəyə bağlıdır — yoxlamanı sürətləndirir</p>
 
-              <div>
-                <label htmlFor="store-reg-password" className="block text-xs font-bold text-gray-500 mb-2 uppercase tracking-wider">Şifrə</label>
-                <input
-                  id="store-reg-password"
-                  autoComplete="new-password"
-                  type="password"
-                  name="password"
-                  value={formData.password}
-                  onChange={handleChange}
-                  aria-invalid={Boolean(fieldErrors.password)}
-                  aria-describedby={fieldErrors.password ? 'store-reg-password-error' : undefined}
-                  className={inputClass(Boolean(fieldErrors.password))}
-                  placeholder="••••••••"
-                  required
-                />
-                <FieldError id="store-reg-password-error" text={fieldErrors.password} />
-              </div>
-            </div>
+          {urlField('instagram_url', 'Instagram', 'https://instagram.com/...')}
+          {urlField('tiktok_url', 'TikTok', 'https://tiktok.com/@...')}
+          {urlField('other_url', 'Digər link', 'https://...')}
 
-            <div>
-              <label htmlFor="store-reg-email" className="block text-xs font-bold text-gray-500 mb-2 uppercase tracking-wider">E-poçt ünvanı</label>
+          <div>
+            <label htmlFor="store-reg-description" className={labelClass}>Qısa təsvir</label>
+            <textarea
+              id="store-reg-description"
+              name="description"
+              rows={4}
+              value={formData.description}
+              onChange={handleChange}
+              aria-invalid={Boolean(fieldErrors.description)}
+              aria-describedby={fieldErrors.description ? 'store-reg-description-error' : undefined}
+              className={`${inputClass(Boolean(fieldErrors.description))} resize-y`}
+              placeholder="Mağazanız və satdığınız məhsullar haqqında qısa məlumat"
+            />
+            <FieldError id="store-reg-description-error" text={fieldErrors.description} />
+          </div>
+
+          <div>
+            <label htmlFor="store-reg-terms_accepted" className="flex items-start gap-3 cursor-pointer min-h-[44px]">
               <input
-                id="store-reg-email"
-                autoComplete="email"
-                inputMode="email"
-                autoCapitalize="none"
-                type="email"
-                name="email"
-                value={formData.email}
-                onChange={handleChange}
-                aria-invalid={Boolean(fieldErrors.email)}
-                aria-describedby={fieldErrors.email ? 'store-reg-email-error' : undefined}
-                className={inputClass(Boolean(fieldErrors.email))}
-                placeholder="shop@example.com"
+                id="store-reg-terms_accepted"
+                type="checkbox"
+                name="terms_accepted"
+                checked={formData.terms_accepted}
+                onChange={handleTermsChange}
+                aria-invalid={Boolean(fieldErrors.terms_accepted)}
+                aria-describedby={fieldErrors.terms_accepted ? 'store-reg-terms_accepted-error' : undefined}
+                className="mt-0.5 w-6 h-6 shrink-0 accent-orange-500"
                 required
               />
-              <FieldError id="store-reg-email-error" text={fieldErrors.email} />
-            </div>
-            
-            <div className="relative my-4">
-              <div className="absolute inset-0 flex items-center">
-                <div className="w-full border-t border-gray-200"></div>
-              </div>
-              <div className="relative flex justify-center text-sm">
-                <span className="px-2 bg-white text-gray-500 font-bold uppercase tracking-wider text-xs">Mağaza Dizaynı</span>
-              </div>
-            </div>
-
-            <div>
-              <div className="grid grid-cols-2 gap-4">
-                {[
-                  { id: 'modern', name: 'Modern', desc: 'Canlı və müasir', color: 'bg-blue-50 border-blue-200 text-blue-700' },
-                  { id: 'minimal', name: 'Minimal', desc: 'Sadə və təmiz', color: 'bg-gray-50 border-gray-200 text-gray-700' },
-                  { id: 'boutique', name: 'Boutique', desc: 'Zərif və lüks', color: 'bg-rose-50 border-rose-200 text-rose-700' },
-                  { id: 'classic', name: 'Classic', desc: 'Ənənəvi stil', color: 'bg-amber-50 border-amber-200 text-amber-700' }
-                ].map(theme => (
-                  <div 
-                    key={theme.id}
-                    onClick={() => setFormData({...formData, theme: theme.id})}
-                    className={`border-2 rounded-xl p-4 cursor-pointer transition text-left relative ${
-                      formData.theme === theme.id 
-                        ? `border-orange-500 shadow-md ring-2 ring-orange-500/20 bg-orange-50/30`
-                        : 'border-gray-100 hover:border-gray-300 hover:bg-gray-50'
-                    }`}
-                  >
-                    {formData.theme === theme.id && (
-                      <div className="absolute top-3 right-3 text-orange-500">
-                        <CheckCircle size={18} fill="currentColor" className="text-white" />
-                      </div>
-                    )}
-                    <div className={`w-8 h-8 rounded-lg mb-3 ${theme.color} border flex items-center justify-center font-bold text-xs uppercase`}>
-                      {theme.id.slice(0, 1)}
-                    </div>
-                    <h3 className="font-bold text-gray-900 text-sm mb-1">{theme.name}</h3>
-                    <p className="text-xs text-gray-500 font-medium">{theme.desc}</p>
-                  </div>
-                ))}
-              </div>
-              <p className="text-xs text-gray-400 mt-4 text-center flex items-center justify-center gap-1">
-                <Eye size={14}/> Seçdiyiniz şablonun ilkin görünüşü sağda göstərilir.
-              </p>
-            </div>
-
-            <div className="relative my-4">
-              <div className="absolute inset-0 flex items-center">
-                <div className="w-full border-t border-gray-200"></div>
-              </div>
-              <div className="relative flex justify-center text-sm">
-                <span className="px-2 bg-white text-gray-500 font-bold uppercase tracking-wider text-xs">Əlaqə Məlumatları</span>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label htmlFor="store-reg-whatsapp" className="block text-xs font-bold text-gray-500 mb-2 uppercase tracking-wider">WhatsApp nömrəsi</label>
-                <input
-                  id="store-reg-whatsapp"
-                  type="tel"
-                  inputMode="tel"
-                  autoComplete="tel"
-                  name="whatsapp_number"
-                  value={formData.whatsapp_number}
-                  onChange={handleChange}
-                  aria-invalid={Boolean(fieldErrors.whatsapp_number)}
-                  aria-describedby={fieldErrors.whatsapp_number ? 'store-reg-whatsapp-error store-reg-whatsapp-hint' : 'store-reg-whatsapp-hint'}
-                  className={inputClass(Boolean(fieldErrors.whatsapp_number))}
-                  placeholder="050 123 45 67"
-                />
-                <p id="store-reg-whatsapp-hint" className="mt-1.5 text-xs text-gray-500">
-                  Alıcılar sizə bu nömrə ilə WhatsApp-da yazacaq.
-                </p>
-                <FieldError id="store-reg-whatsapp-error" text={fieldErrors.whatsapp_number} />
-              </div>
-
-              <div>
-                <label htmlFor="store-reg-instagram" className="block text-xs font-bold text-gray-500 mb-2 uppercase tracking-wider">Instagram</label>
-                <input
-                  id="store-reg-instagram"
-                  type="url"
-                  inputMode="url"
-                  autoCapitalize="none"
-                  name="instagram_url"
-                  value={formData.instagram_url}
-                  onChange={handleChange}
-                  aria-invalid={Boolean(fieldErrors.instagram_url)}
-                  aria-describedby={fieldErrors.instagram_url ? 'store-reg-instagram-error' : undefined}
-                  className={inputClass(Boolean(fieldErrors.instagram_url))}
-                  placeholder="https://instagram.com/..."
-                />
-                <FieldError id="store-reg-instagram-error" text={fieldErrors.instagram_url} />
-              </div>
-            </div>
-
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full bg-orange-500 text-white font-bold py-4 rounded-xl mt-6 hover:bg-orange-600 transition shadow-sm shadow-orange-200 disabled:opacity-70 flex items-center justify-center gap-2 text-lg"
-            >
-              {loading ? 'Yüklənir...' : (
-                <>Mağazanı Yarat <Store size={22} /></>
-              )}
-            </button>
-          </form>
-
-          <div className="mt-12">
-            <WhatsAppCard message="Salam, AzCloth-da mağaza yaratmaq istəyirəm." />
+              <span className="text-sm text-gray-700">
+                <Link
+                  to="/seller-terms"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-orange-600 font-semibold underline"
+                >
+                  Satıcı qaydalarını
+                </Link>{' '}
+                oxudum və qəbul edirəm.
+              </span>
+            </label>
+            <FieldError id="store-reg-terms_accepted-error" text={fieldErrors.terms_accepted} />
           </div>
-        </div>
 
-        {/* Right Side: Live Preview */}
-        <div className="flex-1 hidden lg:flex flex-col items-center sticky top-12">
-          <div className="mb-4 text-center">
-            <span className="bg-orange-100 text-orange-600 text-xs font-bold uppercase tracking-widest px-3 py-1 rounded-full mb-2 inline-block">Canlı Baxış</span>
-            <h2 className="text-2xl font-serif font-bold text-gray-900">Seçilmiş Şablon</h2>
-          </div>
-          <ThemePreview theme={formData.theme} storeName={storeName} />
+          <button
+            type="submit"
+            disabled={loading}
+            className="w-full bg-orange-500 text-white font-bold py-4 min-h-[56px] rounded-xl mt-2 hover:bg-orange-600 transition shadow-sm shadow-orange-200 disabled:opacity-70 flex items-center justify-center gap-2 text-lg"
+          >
+            {loading ? 'Göndərilir...' : (
+              <>Müraciət göndər <Store size={22} /></>
+            )}
+          </button>
+        </form>
+
+        <div className="mt-10">
+          <WhatsAppCard message="Salam, AzCloth-da mağaza yaratmaq istəyirəm." />
         </div>
-        
       </div>
     </div>
   );

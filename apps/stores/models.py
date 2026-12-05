@@ -9,12 +9,26 @@ class Store(models.Model):
     STATUS_ACTIVE = 'ACTIVE'
     STATUS_INACTIVE = 'INACTIVE'
     STATUS_SUSPENDED = 'SUSPENDED'
-    
+    STATUS_PENDING_EMAIL = 'PENDING_EMAIL'
+    STATUS_PENDING = 'PENDING'
+    STATUS_REJECTED = 'REJECTED'
+
     STATUS_CHOICES = [
+        (STATUS_PENDING_EMAIL, _('Email təsdiqi gözlənilir')),
+        (STATUS_PENDING, _('Yoxlamada')),
+        (STATUS_REJECTED, _('Rədd edilib')),
         (STATUS_INVITED, _('Dəvət edilib')),
         (STATUS_ACTIVE, _('Aktiv')),
         (STATUS_INACTIVE, _('Deaktiv (Gizli)')),
         (STATUS_SUSPENDED, _('Dayandırılıb')),
+    ]
+
+    TYPE_ONLINE = 'ONLINE'
+    TYPE_PHYSICAL = 'PHYSICAL'
+
+    TYPE_CHOICES = [
+        (TYPE_ONLINE, _('Onlayn')),
+        (TYPE_PHYSICAL, _('Fiziki mağaza')),
     ]
 
     THEME_MODERN = 'modern'
@@ -41,8 +55,14 @@ class Store(models.Model):
     instagram_url = models.URLField(blank=True)
     tiktok_url = models.URLField(blank=True)
     theme = models.CharField(max_length=50, choices=THEME_CHOICES, default=THEME_MODERN)
-    status = models.CharField(max_length=50, choices=STATUS_CHOICES, default=STATUS_INVITED)
+    status = models.CharField(max_length=50, choices=STATUS_CHOICES, default=STATUS_PENDING_EMAIL)
     suspension_reason = models.TextField(blank=True, null=True)
+    store_type = models.CharField(max_length=20, choices=TYPE_CHOICES, blank=True)
+    city = models.CharField(max_length=100, blank=True)
+    district = models.CharField(max_length=100, blank=True)
+    other_url = models.URLField(blank=True)
+    terms_accepted_at = models.DateTimeField(null=True, blank=True)
+    admin_note = models.TextField(blank=True)
     
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -62,6 +82,38 @@ class StoreInvitation(models.Model):
 
     def __str__(self):
         return f"Invitation for {self.store.name}"
+
+class StoreApplication(models.Model):
+    DECISION_PENDING = 'PENDING'
+    DECISION_APPROVED = 'APPROVED'
+    DECISION_REJECTED = 'REJECTED'
+
+    DECISION_CHOICES = [
+        (DECISION_PENDING, 'Yoxlamada'),
+        (DECISION_APPROVED, 'Təsdiqlənib'),
+        (DECISION_REJECTED, 'Rədd edilib'),
+    ]
+
+    store = models.ForeignKey(Store, on_delete=models.PROTECT, related_name='applications')
+    submitted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='store_applications',
+    )
+    submitted_at = models.DateTimeField(auto_now_add=True)
+    data = models.JSONField()
+    decision = models.CharField(max_length=20, choices=DECISION_CHOICES, default=DECISION_PENDING)
+    decided_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='decided_store_applications',
+    )
+    decided_at = models.DateTimeField(null=True, blank=True)
+    rejection_reason = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ['submitted_at', 'id']
+
+    def __str__(self):
+        return f"Application for {self.store.name} ({self.decision})"
 
 class StoreReport(models.Model):
     STATUS_OPEN = 'OPEN'

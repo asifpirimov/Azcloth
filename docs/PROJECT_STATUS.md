@@ -42,6 +42,19 @@ Not yet `DEPLOYMENT_READY`. Remaining gates:
 - a real-device check at 375px;
 - merging the branches and a Founder-approved deploy.
 
+## 1b. Open Store Registration (2026-12-05)
+
+| Branch | Feature | Status | Evidence |
+| :--- | :--- | :--- | :--- |
+| `feat/open-store-registration` | Founder-approved (2026-12-05) replacement of invite-link onboarding with open applications: `/store-register` -> email confirmation (`PENDING_EMAIL`) -> admin review (`PENDING`, "Yoxlamada") -> approve/activate (`ACTIVE`) or reject with mandatory reason (`REJECTED`) -> owner corrects and resubmits; application and rejection history is preserved; a store is not public until approved. Seller terms, contact copy and AGENTS.md updated. | **REVIEW_REQUIRED** (`IMPLEMENTING` -> `REVIEW_REQUIRED`) | Tasks 1-11 implemented; independent QA not yet run. **Not deployed.** |
+
+Release gates: encrypted backup first; Founder approval for production migrations `stores/0005`-`0007`; backend and frontend must ship together (the old frontend does not understand the new store statuses).
+
+- **Read-only pre-deploy check:** `SELECT count(*) FROM stores_store WHERE status='INVITED' AND owner_id IS NOT NULL` must return `0`. An owned `INVITED` store can no longer be verified to `ACTIVE` by the new code; resolve any such row with the Founder before deploying.
+- **Deploy order:** backend first (Render; its build runs `migrate`), then verify `/api/health/` and `/api/admin/applications/` (as admin), then promote the Vercel frontend immediately. Never frontend first.
+- **Smoke steps (phone):** one real test application that is rejected and resubmitted; and "apply, close the tab before entering the code, use *forgot password* -> the application appears in the admin queue".
+- **Rollback:** rollback to the previous release is read-only safe (browsing, existing sellers, admin moderation), but store creation/onboarding is broken until roll-forward; prefer roll-forward. After `0005` the new NOT NULL columns (`city`, `district`, `other_url`, `store_type`, `admin_note`) have no DB default, so old code that creates `Store` rows (old invite creation, Django admin add) fails. Applicants in `PENDING_EMAIL`/`PENDING` are not handled by old code.
+
 ## 2. Final Verified Check Matrix (Post-Wave 2 Remediation, Observed)
 
 | Check | Command | Outcome | Notes |
@@ -62,10 +75,10 @@ Not yet `DEPLOYMENT_READY`. Remaining gates:
 
 - **Stale Cookie `AllowAny` Fix (`apps/accounts/authentication.py`):** Expired/invalid `access_token` cookies no longer return `401` on public/auth endpoints.
 - **Image Spoofing & Pixel-Bomb Guard (`api/validators.py`):** Restricted decoded `img.format` to `JPEG`/`PNG`/`WEBP` and capped pixels at `25_000_000`.
-- **OTP-Gated Store Activation (`api/auth_views.py`):** `StoreRegisterView` keeps `Store.STATUS_INVITED` until `VerifyEmailView` confirms OTP, then transitions `INVITED -> ACTIVE`; `is_active` enforced on `VerifyEmailView` & `PasswordResetConfirmView`.
+- **OTP-Gated Store Activation (`api/auth_views.py`):** `StoreRegisterView` keeps `Store.STATUS_INVITED` until `VerifyEmailView` confirms OTP, then transitions `INVITED -> ACTIVE`; `is_active` enforced on `VerifyEmailView` & `PasswordResetConfirmView`. *(Superseded 2026-12-05 by §1b: OTP confirmation now moves `PENDING_EMAIL -> PENDING`; `ACTIVE` requires admin approval.)*
 - **Suspended Seller Product Mutation Block & Null/Length Guards (`api/seller_views.py`):** `SUSPENDED` sellers get `403` on product writes; null/overlength `name`/`size`/`color` return `400` instead of `500`.
 - **Review/Report Integrity (`api/views.py`):** Self-reviews blocked (`400`); reports restricted to active stores & published active-store products (`404`).
-- **Frontend & Brand Assets (`frontend/`):** Added `logo-square.png` & `og-default.jpg` + dark `favicon.svg` backdrop; wired `Home.tsx` `?search=`; fixed `StoreRegister.tsx` error parser; added `res.ok` guards across `EditProduct.tsx` (plus numeric/custom sizes), `Profile.tsx`, `Settings.tsx`, `AdminReports.tsx`; moved Excel import error into `Dashboard.tsx` modal; added `?intent=seller` curated onboarding guidance to `Contact.tsx`; added admin cross-links; cleaned `sitemap.js` fallback & `Stores.tsx` schema.
+- **Frontend & Brand Assets (`frontend/`):** Added `logo-square.png` & `og-default.jpg` + dark `favicon.svg` backdrop; wired `Home.tsx` `?search=`; fixed `StoreRegister.tsx` error parser; added `res.ok` guards across `EditProduct.tsx` (plus numeric/custom sizes), `Profile.tsx`, `Settings.tsx`, `AdminReports.tsx`; moved Excel import error into `Dashboard.tsx` modal; added `?intent=seller` curated onboarding guidance to `Contact.tsx`; *(superseded 2026-12-05 by open applications: the guidance now points to `/store-register` with admin review)*; added admin cross-links; cleaned `sitemap.js` fallback & `Stores.tsx` schema.
 
 ---
 

@@ -155,10 +155,10 @@ export const AdminReports = () => {
             <ArrowLeft size={16} /> Admin Paneli
           </Link>
           <Link
-            to="/admin/invites"
+            to="/admin/applications"
             className="inline-flex items-center gap-2 bg-orange-50 text-orange-600 font-bold px-4 py-2.5 rounded-xl hover:bg-orange-100 transition text-sm"
           >
-            <Store size={16} /> Dəvətlər
+            <Store size={16} /> Müraciətlər
           </Link>
         </div>
       </div>

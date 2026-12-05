@@ -3,7 +3,7 @@
 ## 1. Project Identity & Business Boundaries
 - **Product**: AzCloth (`www.azcloth.store`; API currently `azcloth.onrender.com`, planned `api.azcloth.store` — not yet in DNS) — Azerbaijani fashion discovery marketplace connecting clothing stores with shoppers via direct WhatsApp contact.
 - **Non-Checkout Model**: AzCloth is a **discovery and customer acquisition platform**, NOT a conventional e-commerce checkout platform. Never introduce internal checkout, payment processing, delivery settlement, or order management unless explicitly approved by the Founder.
-- **Curated Seller Onboarding**: Stores follow the curated **`INVITED -> ACTIVE`** model. Do NOT introduce self-service seller registration or `CLAIMED` status unless explicitly approved.
+- **Open Store Applications (Founder-approved 2026-12-05)**: Anyone may apply at `/store-register`; stores follow **`PENDING_EMAIL -> PENDING -> ACTIVE / REJECTED`**, and a rejected owner may correct and resubmit (`REJECTED -> PENDING`). Admin approval is mandatory and owners never self-activate; a store is not public until `ACTIVE`. Legacy `INVITED`/`INACTIVE`/`SUSPENDED` remain for existing data. Do NOT introduce `CLAIMED` status unless explicitly approved.
 - **Team Capacity**: Two active members — **Founder** (product, architecture, development coordination, management) and **Finance** (financial records/operations). The former sales outreach role is vacant; growth/outreach plans must fit a 2-person team.
 - **Financial Honesty**: Do not assume AzCloth has generated revenue. Distinguish **expenses**, **actual revenue**, and **potential revenue** in all financial or business analysis.
 
