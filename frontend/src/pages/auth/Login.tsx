@@ -187,6 +187,9 @@ export const Login = () => {
 
       <div className="mt-8 text-center text-sm text-gray-500">
         Hesabınız yoxdur? <Link to="/register" className="text-orange-500 font-bold hover:underline">Qeydiyyatdan Keç</Link>
+        <p className="mt-2">
+          Mağazanız var? <Link to="/store-register" className="text-orange-500 font-bold hover:underline">Mağaza yarat</Link>
+        </p>
       </div>
     </div>
   );
