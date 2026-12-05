@@ -6,8 +6,6 @@ import {
   Store,
   Package,
   Banknote,
-  Copy,
-  Plus,
   ShieldAlert,
   ChevronRight,
   Ban,
@@ -23,11 +21,6 @@ export const AdminDashboard = () => {
   const [stats, setStats] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
-  const [invites, setInvites] = useState<any[]>([]);
-  const [storeName, setStoreName] = useState('');
-  const [inviteLoading, setInviteLoading] = useState(false);
-  const [inviteError, setInviteError] = useState('');
-  const [copiedToken, setCopiedToken] = useState<string | null>(null);
   const [activatingId, setActivatingId] = useState<number | null>(null);
   const [storeMessage, setStoreMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
@@ -46,19 +39,6 @@ export const AdminDashboard = () => {
     }
   }, []);
 
-  const fetchInvites = useCallback(async () => {
-    const token = localStorage.getItem('azcloth_token');
-    try {
-      const res = await fetch(`${import.meta.env.VITE_API_URL}/api/admin/invites/`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const data = await res.json();
-      if (res.ok) setInvites(data);
-    } catch (err) {
-      console.error(err);
-    }
-  }, []);
-
   useEffect(() => {
     if (!isAuthenticated || user?.role !== 'ADMIN') {
       navigate('/');
@@ -68,39 +48,12 @@ export const AdminDashboard = () => {
     void Promise.resolve().then(() => {
       if (active) {
         fetchDashboard();
-        fetchInvites();
       }
     });
     return () => {
       active = false;
     };
-  }, [isAuthenticated, user, navigate, fetchDashboard, fetchInvites]);
-
-  const handleCreateInvite = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!storeName.trim()) return;
-    setInviteLoading(true);
-    setInviteError('');
-    const token = localStorage.getItem('azcloth_token');
-    try {
-      const res = await fetch(`${import.meta.env.VITE_API_URL}/api/admin/invites/`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ store_name: storeName }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Xəta baş verdi.');
-      setStoreName('');
-      fetchInvites();
-    } catch (err: any) {
-      setInviteError(err.message);
-    } finally {
-      setInviteLoading(false);
-    }
-  };
+  }, [isAuthenticated, user, navigate, fetchDashboard]);
 
   // Admin-only reactivation of a hidden (INACTIVE) store. The backend also accepts
   // SUSPENDED (used from the Reports page) and refuses everything else with 409.
@@ -136,13 +89,6 @@ export const AdminDashboard = () => {
     }
   };
 
-  const handleCopyLink = (token: string) => {
-    const link = `${window.location.origin}/store-register?token=${token}`;
-    navigator.clipboard.writeText(link);
-    setCopiedToken(token);
-    setTimeout(() => setCopiedToken(null), 2000);
-  };
-
   if (loading) return <div className="p-20 text-center text-gray-500">Yüklənir...</div>;
 
   return (
@@ -159,10 +105,10 @@ export const AdminDashboard = () => {
         </div>
         <div className="sm:ml-auto flex flex-wrap gap-3">
           <Link
-            to="/admin/invites"
+            to="/admin/applications"
             className="flex items-center gap-2 bg-orange-50 text-orange-600 font-bold px-5 py-3 rounded-xl hover:bg-orange-100 transition text-sm"
           >
-            <Store size={18} /> Dəvətlər <ChevronRight size={16} />
+            <Store size={18} /> Yeni müraciətlər ({stats?.pending_applications ?? 0}) <ChevronRight size={16} />
           </Link>
           <button
             onClick={() => navigate('/admin/reports')}
@@ -290,66 +236,6 @@ export const AdminDashboard = () => {
           </div>
         )}
       </div>
-
-      {/* Invite Section */}
-      <div className="bg-white rounded-3xl border border-gray-100 p-6 sm:p-8 shadow-sm mb-6">
-        <div className="flex items-center gap-3 mb-6">
-          <div className="w-10 h-10 bg-orange-100 text-orange-500 rounded-xl flex items-center justify-center">
-            <Store size={20} />
-          </div>
-          <h2 className="font-serif text-xl font-bold text-gray-900">Mağaza Dəvəti Yarat</h2>
-        </div>
-
-        {inviteError && (
-          <div className="mb-4 p-3 bg-red-50 text-red-600 rounded-xl text-sm font-medium border border-red-100">
-            {inviteError}
-          </div>
-        )}
-
-        <form onSubmit={handleCreateInvite} className="flex flex-col sm:flex-row gap-4">
-          <input
-            type="text"
-            value={storeName}
-            onChange={(e) => setStoreName(e.target.value)}
-            placeholder="Mağazanın adı (məs. ZARA Baku)"
-            className="flex-1 bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 outline-none focus:border-orange-500 transition"
-            required
-          />
-          <button
-            type="submit"
-            disabled={inviteLoading}
-            className="flex items-center justify-center gap-2 bg-gray-900 text-white font-bold px-6 py-3 rounded-xl hover:bg-gray-800 transition disabled:opacity-70"
-          >
-            <Plus size={20} />
-            {inviteLoading ? 'Yaradılır...' : 'Dəvət Yarat'}
-          </button>
-        </form>
-      </div>
-
-      {/* Active Invites */}
-      {invites.length > 0 && (
-        <div className="bg-white rounded-3xl border border-gray-100 p-6 sm:p-8 shadow-sm">
-          <h2 className="font-bold text-gray-900 mb-6">Aktiv Dəvətlər</h2>
-          <div className="flex flex-col gap-3">
-            {invites.map((invite, idx) => (
-              <div key={idx} className="flex flex-wrap items-center justify-between gap-3 p-4 bg-gray-50 rounded-xl border border-gray-100">
-                <div>
-                  <h3 className="font-bold text-gray-900">{invite.store_name}</h3>
-                  <p className="text-xs text-gray-500 mt-1">
-                    Yaradılıb: {new Date(invite.created_at).toLocaleString()}
-                  </p>
-                </div>
-                <button
-                  onClick={() => handleCopyLink(invite.token)}
-                  className="flex items-center gap-2 text-sm font-bold text-orange-500 hover:text-orange-600 hover:bg-orange-50 px-4 py-2 rounded-lg transition"
-                >
-                  <Copy size={16} /> {copiedToken === invite.token ? 'Kopyalandı!' : 'Linki Kopyala'}
-                </button>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
     </div>
   );
 };
