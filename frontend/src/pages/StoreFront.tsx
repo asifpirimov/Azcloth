@@ -5,6 +5,7 @@ import { Link2, Phone, MapPin, Star, AlertTriangle, X, ChevronRight, RefreshCw }
 import { useAuth } from '../context/AuthContext';
 import { SEO } from '../components/SEO';
 import { cleanWhatsAppPhone, fallbackToPlaceholder, getImageUrl, isSafeHttpUrl, PLACEHOLDER_IMAGE, truncateMeta } from '../utils/url';
+import { formatAzPhone } from '../utils/phone';
 
 const FALLBACK_COVER = PLACEHOLDER_IMAGE;
 
@@ -181,7 +182,7 @@ export const StoreFront = () => {
         {store.phone && (
           <a href={`tel:${store.phone}`} className="inline-flex items-center gap-1.5 hover:underline">
             <Phone size={15} className="text-orange-500 flex-shrink-0" />
-            {store.phone}
+            {formatAzPhone(store.phone)}
           </a>
         )}
         {safeTiktok && (
@@ -249,7 +250,7 @@ export const StoreFront = () => {
                 rel="noopener noreferrer"
                 className="flex items-center gap-2 text-green-600 bg-green-50 hover:bg-green-100 transition px-4 py-2 rounded-xl font-medium"
               >
-                <Phone size={18} /> {store.whatsapp_number}
+                <Phone size={18} /> {formatAzPhone(store.whatsapp_number)}
               </a>
             )}
           </div>

@@ -67,6 +67,11 @@ export const Navbar = () => {
           <Link to="/stores" onClick={() => setMobileMenuOpen(false)} className="text-xl font-bold text-gray-900 border-b border-gray-100 pb-4">
             Mağazalar
           </Link>
+          {user?.role === 'SELLER' && (
+            <Link to="/seller/dashboard" onClick={() => setMobileMenuOpen(false)} className="text-xl font-bold text-orange-500 border-b border-gray-100 pb-4">
+              Satıcı Paneli
+            </Link>
+          )}
 
           <div className="mt-auto pb-8 flex gap-4">
             {showCart && (

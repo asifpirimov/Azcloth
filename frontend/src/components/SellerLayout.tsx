@@ -1,7 +1,6 @@
 import type { FC, ReactNode } from 'react';
-import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { LogOut, Menu, Package, Settings as SettingsIcon, TrendingUp, X } from 'lucide-react';
+import { LogOut, Package, Settings as SettingsIcon, TrendingUp } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
 interface SellerLayoutProps {
@@ -18,24 +17,23 @@ export const SellerLayout: FC<SellerLayoutProps> = ({ children }) => {
   const { user, logout } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
-  const [drawerOpen, setDrawerOpen] = useState(false);
-
   const handleLogout = () => {
     logout();
     navigate('/login');
   };
 
-  const renderLinks = (onNavigate?: () => void) => (
+  const isActive = (to: string) =>
+    location.pathname === to ||
+    (to === '/seller/dashboard' && location.pathname.startsWith('/seller/products'));
+
+  const renderLinks = () => (
     <nav className="flex-1 flex flex-col gap-2">
       {NAV_ITEMS.map(({ to, label, icon: Icon }) => {
-        const active =
-          location.pathname === to ||
-          (to === '/seller/dashboard' && location.pathname.startsWith('/seller/products'));
+        const active = isActive(to);
         return (
           <Link
             key={to}
             to={to}
-            onClick={onNavigate}
             className={`flex items-center gap-3 px-4 py-3 rounded-xl transition ${
               active
                 ? 'bg-orange-50 text-orange-500 font-bold'
@@ -51,38 +49,24 @@ export const SellerLayout: FC<SellerLayoutProps> = ({ children }) => {
 
   return (
     <div className="min-h-screen bg-[#fcfbf8] flex flex-col md:flex-row">
-      {/* Mobile Topbar */}
-      <div className="md:hidden bg-white border-b border-gray-100 px-4 py-3 flex items-center justify-between sticky top-0 z-30">
-        <Link to="/seller/dashboard" className="flex items-center gap-2">
-          <img src="/logo.svg" alt="AzCloth" className="h-6" />
-          <span className="text-xs font-bold text-gray-400 uppercase">Satıcı</span>
-        </Link>
-        <button
-          type="button"
-          onClick={() => setDrawerOpen(!drawerOpen)}
-          aria-label="Satıcı menyusunu aç"
-          className="p-2 rounded-lg text-gray-700 hover:bg-gray-100"
-        >
-          {drawerOpen ? <X size={22} /> : <Menu size={22} />}
-        </button>
-      </div>
-
-      {/* Mobile Drawer */}
-      {drawerOpen && (
-        <div className="md:hidden fixed inset-0 top-[53px] bg-white z-30 p-6 flex flex-col border-t border-gray-100">
-          {renderLinks(() => setDrawerOpen(false))}
-          <div className="mt-auto border-t pt-4">
-            <p className="text-sm font-bold text-gray-900 mb-3">{user?.username}</p>
-            <button
-              type="button"
-              onClick={handleLogout}
-              className="w-full bg-gray-100 text-gray-600 font-bold py-3 rounded-xl hover:bg-gray-200 transition flex items-center justify-center gap-2"
+      {/* Mobile: one row of seller tabs under the site navbar (no second logo or menu) */}
+      <nav aria-label="Satıcı paneli" className="md:hidden bg-white border-b border-gray-100 px-2 grid grid-cols-3">
+        {NAV_ITEMS.map(({ to, label, icon: Icon }) => {
+          const active = isActive(to);
+          return (
+            <Link
+              key={to}
+              to={to}
+              aria-current={active ? 'page' : undefined}
+              className={`min-h-12 flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold border-b-2 transition ${
+                active ? 'border-orange-500 text-orange-500' : 'border-transparent text-gray-500 hover:text-gray-900'
+              }`}
             >
-              <LogOut size={18} /> Çıxış Et
-            </button>
-          </div>
-        </div>
-      )}
+              <Icon size={18} /> {label}
+            </Link>
+          );
+        })}
+      </nav>
 
       {/* Desktop Sidebar */}
       <aside className="hidden md:flex md:w-64 md:flex-col md:flex-shrink-0 bg-white border-r border-gray-100 p-6">

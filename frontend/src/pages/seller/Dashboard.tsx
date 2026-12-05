@@ -9,6 +9,21 @@ import {
   type StoreApplicationEntry,
 } from '../../components/seller/ApplicationStatusCard';
 
+const STATUS_LABELS: Record<string, string> = {
+  PUBLISHED: 'Dərc edilib',
+  DRAFT: 'Qaralama',
+};
+
+const StatusPill = ({ status }: { status: string }) => (
+  <span
+    className={`flex-shrink-0 whitespace-nowrap px-3 py-1 rounded-full text-xs font-bold ${
+      status === 'PUBLISHED' ? 'bg-green-100 text-green-600' : 'bg-gray-100 text-gray-600'
+    }`}
+  >
+    {STATUS_LABELS[status] ?? status}
+  </span>
+);
+
 export const Dashboard = () => {
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -194,7 +209,30 @@ export const Dashboard = () => {
             </p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <>
+          {/* Phones: one card per product so status and the edit button are always visible */}
+          <ul className="md:hidden divide-y divide-gray-100">
+            {products.map((p: any) => (
+              <li key={p.id} className="py-4 first:pt-0 last:pb-0">
+                <div className="flex items-start justify-between gap-3">
+                  <p className="font-bold text-gray-900 break-words min-w-0">{p.name}</p>
+                  <StatusPill status={p.status} />
+                </div>
+                <p className="mt-1 text-sm text-gray-500">
+                  {p.category?.name && <>{p.category.name} · </>}
+                  <span className="font-medium text-gray-900">{p.base_price} ₼</span>
+                </p>
+                <button
+                  type="button"
+                  onClick={() => navigate(`/seller/products/${p.id}/edit`)}
+                  className="mt-3 w-full min-h-11 rounded-xl border border-orange-200 text-orange-500 font-bold hover:bg-orange-50 transition"
+                >
+                  Düzəliş Et
+                </button>
+              </li>
+            ))}
+          </ul>
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left border-collapse min-w-[600px]">
               <thead>
                 <tr className="border-b border-gray-100 text-sm text-gray-400">
@@ -212,15 +250,7 @@ export const Dashboard = () => {
                     <td className="py-4 text-gray-600">{p.category?.name || '-'}</td>
                     <td className="py-4 font-medium">{p.base_price} ₼</td>
                     <td className="py-4">
-                      <span
-                        className={`px-3 py-1 rounded-full text-xs font-bold ${
-                          p.status === 'PUBLISHED'
-                            ? 'bg-green-100 text-green-600'
-                            : 'bg-gray-100 text-gray-600'
-                        }`}
-                      >
-                        {p.status}
-                      </span>
+                      <StatusPill status={p.status} />
                     </td>
                     <td className="py-4 text-right">
                       <button
@@ -236,6 +266,7 @@ export const Dashboard = () => {
               </tbody>
             </table>
           </div>
+          </>
         )}
       </div>
 
