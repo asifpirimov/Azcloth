@@ -159,12 +159,12 @@ export const Profile = () => {
     <div className="max-w-2xl mx-auto px-6 py-16">
       <SEO title="Profil" noindex={true} />
       {/* Header */}
-      <div className="flex items-center gap-5 mb-10">
-        <div className="w-16 h-16 rounded-full bg-gray-900 flex items-center justify-center text-white font-bold text-xl">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-3 mb-10">
+        <div className="w-14 h-14 sm:w-16 sm:h-16 flex-shrink-0 rounded-full bg-gray-900 flex items-center justify-center text-white font-bold text-xl">
           {initials}
         </div>
-        <div>
-          <h1 className="font-serif text-2xl font-bold text-gray-900">{user?.username}</h1>
+        <div className="min-w-0 flex-1">
+          <h1 className="font-serif text-xl sm:text-2xl font-bold text-gray-900 break-all">{user?.username}</h1>
           <span className={`text-xs font-bold px-3 py-1 rounded-full ${
             user?.role === 'SELLER' ? 'bg-orange-100 text-orange-600' :
             user?.role === 'ADMIN' ? 'bg-purple-100 text-purple-600' :
