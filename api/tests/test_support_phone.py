@@ -1,5 +1,7 @@
 """Optional personal support phone: owner + authorised admins only, never public or store-facing."""
 
+from unittest.mock import patch
+
 from django.contrib.auth.models import Permission
 from django.core.cache import cache
 from django.test import TestCase
@@ -269,6 +271,35 @@ class DjangoAdminTests(TestCase):
         self.assertEqual(target.first_name, 'Dəyişdi')
         self.assertEqual(target.support_phone, PHONE)
 
+    def admin_post_data(self, phone):
+        return {
+            'username': self.target.username, 'email': self.target.email, 'first_name': '',
+            'last_name': '', 'is_active': 'on', 'role': User.ROLE_BUYER,
+            'date_joined_0': '2026-12-05', 'date_joined_1': '10:00:00',
+            'support_phone': phone,
+        }
+
+    def test_django_admin_save_normalises_phone(self):
+        su = User.objects.create_superuser('ph_su5', 'su5@example.com', PASSWORD)
+        self.client.force_login(su)
+        res = self.client.post(self.change_url, self.admin_post_data('050 123 45 67'))
+        errors = res.context['adminform'].form.errors if res.context and 'adminform' in res.context else None
+        self.assertEqual(res.status_code, 302, errors)
+        self.assertEqual(User.objects.get(pk=self.target.pk).support_phone, '994501234567')
+
+    def test_django_admin_save_rejects_invalid_phone(self):
+        su = User.objects.create_superuser('ph_su6', 'su6@example.com', PASSWORD)
+        self.client.force_login(su)
+        res = self.client.post(self.change_url, self.admin_post_data('12345'))
+        self.assertEqual(res.status_code, 200)
+        self.assertIn('support_phone', res.context['adminform'].form.errors)
+        self.assertEqual(User.objects.get(pk=self.target.pk).support_phone, PHONE)
+
+    def test_django_admin_add_page_renders(self):
+        su = User.objects.create_superuser('ph_su7', 'su7@example.com', PASSWORD)
+        self.client.force_login(su)
+        self.assertEqual(self.client.get('/django-admin/accounts/user/add/').status_code, 200)
+
     def test_django_admin_lookup_by_phone_refused_without_perm(self):
         self.staff_without_perm()
         res = self.client.get(self.list_url, {'support_phone__startswith': '99470'})
@@ -277,3 +308,36 @@ class DjangoAdminTests(TestCase):
         res = self.client.get(self.list_url, {'q': PHONE_DIGITS})
         self.assertEqual(res.status_code, 200)
         self.assertNotIn('ph_target', res.content.decode())
+
+
+class AuthResponseNoLeakTests(TestCase):
+    """verify-email and Google login return UserSerializer, which must not expose the phone."""
+
+    def setUp(self):
+        cache.clear()
+
+    def assert_clean(self, res):
+        self.assertEqual(res.status_code, 200, res.content)
+        body = res.content.decode()
+        self.assertNotIn(PHONE_DIGITS, body)
+        self.assertNotIn('support_phone', body)
+
+    @patch('api.auth_views._send_otp_email')
+    def test_verify_email_response_has_no_phone(self, mock_send):
+        client = APIClient()
+        res = client.post('/api/auth/register/', {
+            'username': 'ph_otp', 'email': 'ph_otp@example.com', 'password': PASSWORD,
+            'password2': PASSWORD, 'role': User.ROLE_BUYER,
+        }, format='json')
+        self.assertIn(res.status_code, (200, 201), res.content)
+        User.objects.filter(username='ph_otp').update(support_phone=PHONE)
+        otp = mock_send.call_args.kwargs['otp']
+        res = client.post('/api/auth/verify-email/', {'email': 'ph_otp@example.com', 'otp': otp}, format='json')
+        self.assert_clean(res)
+
+    @patch('api.auth_views.id_token.verify_oauth2_token')
+    def test_google_login_response_has_no_phone(self, mock_verify):
+        make_user('ph_google', User.ROLE_BUYER, support_phone=PHONE)
+        mock_verify.return_value = {'email': 'ph_google@example.com', 'email_verified': True}
+        res = APIClient().post('/api/auth/google/', {'token': 'valid-token'}, format='json')
+        self.assert_clean(res)

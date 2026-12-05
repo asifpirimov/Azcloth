@@ -1,5 +1,10 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
+from django.contrib.auth.forms import AdminUserCreationForm, UserChangeForm
+from django.core.exceptions import ValidationError as FormValidationError
+from rest_framework.exceptions import ValidationError as DRFValidationError
+
+from api.validators import AZ_CONTACT_PHONE_ERROR, validate_az_phone
 from django.utils.translation import gettext_lazy as _
 
 from .models import VIEW_SUPPORT_PHONE_PERM, User
@@ -11,6 +16,27 @@ def _without_phone(names):
     return tuple(name for name in names if name != SUPPORT_PHONE)
 
 
+class NormalisedSupportPhoneMixin:
+    """Admin writes must store the same normalised form the API stores."""
+
+    def clean_support_phone(self):
+        value = self.cleaned_data.get(SUPPORT_PHONE, '')
+        try:
+            return validate_az_phone(value, allow_blank=True, message=AZ_CONTACT_PHONE_ERROR)
+        except DRFValidationError as exc:
+            raise FormValidationError(AZ_CONTACT_PHONE_ERROR) from exc
+
+
+class UserAdminChangeForm(NormalisedSupportPhoneMixin, UserChangeForm):
+    class Meta(UserChangeForm.Meta):
+        model = User
+
+
+class UserAdminCreationForm(NormalisedSupportPhoneMixin, AdminUserCreationForm):
+    class Meta(AdminUserCreationForm.Meta):
+        model = User
+
+
 @admin.register(User)
 class UserAdmin(BaseUserAdmin):
     """Django's standard user admin plus AzCloth fields.
@@ -20,6 +46,8 @@ class UserAdmin(BaseUserAdmin):
     read-only value and no changelist lookup on it.
     """
 
+    form = UserAdminChangeForm
+    add_form = UserAdminCreationForm
     fieldsets = BaseUserAdmin.fieldsets + (
         (_('AzCloth'), {'fields': ('role', 'is_email_verified', SUPPORT_PHONE)}),
     )

@@ -136,7 +136,9 @@ export const Profile = () => {
       }
 
       // Update auth context with new user data
-      login({ user: data, access: token!, refresh: '' });
+      // Keep the personal support phone out of the stored (localStorage) auth user.
+      const { support_phone: _supportPhone, ...storedUser } = data;
+      login({ user: storedUser, access: token!, refresh: '' });
       setSuccess('Məlumatlarınız uğurla yeniləndi!');
       setFormData(prev => ({ ...prev, old_password: '', new_password: '', confirm_password: '' }));
     } catch (err: any) {

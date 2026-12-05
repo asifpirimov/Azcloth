@@ -25,7 +25,7 @@ class User(AbstractUser):
     is_email_verified = models.BooleanField(default=False)
     # Optional personal number for AzCloth support only. Visible to the user and to
     # holders of accounts.view_support_phone; never to stores or the public.
-    support_phone = models.CharField(max_length=20, blank=True, default='')
+    support_phone = models.CharField(max_length=20, blank=True, default='', db_default='')
 
     class Meta(AbstractUser.Meta):
         permissions = [
