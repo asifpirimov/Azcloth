@@ -41,6 +41,7 @@ export const ProductCard: FC<ProductCardProps> = ({ product, priority = false })
     e.stopPropagation();
 
     if (mode === 'direct') {
+      if (added) return;
       addToCart(product, product.variants[0], 1);
       showAdded();
     } else if (mode === 'sheet') {
@@ -67,7 +68,7 @@ export const ProductCard: FC<ProductCardProps> = ({ product, priority = false })
 
         {/* Store badge (sibling link, valid HTML5) */}
         {product.store?.slug && (
-          <div className="absolute top-2 left-2 sm:top-4 sm:left-4 z-10 max-w-[80%]">
+          <div className={`absolute top-2 left-2 sm:top-4 sm:left-4 z-10 ${soldOut ? 'max-w-[55%]' : 'max-w-[80%]'}`}>
             <Link
               to={`/store/${product.store.slug}`}
               className="bg-white/90 backdrop-blur-sm px-2 py-1 sm:px-3 sm:py-1.5 rounded-full text-[11px] sm:text-xs font-bold text-gray-900 shadow-sm flex items-center gap-1.5 hover:bg-white hover:text-orange-500 transition max-w-full"

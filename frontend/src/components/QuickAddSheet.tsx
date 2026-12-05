@@ -50,9 +50,7 @@ export default function QuickAddSheet({ product, onClose, onAdded }: QuickAddShe
   const [size, setSize] = useState<string | null>(() => firstInStock(variants)?.size ?? null)
   const [color, setColor] = useState<string | null>(() => {
     const first = firstInStock(variants)
-    return first && first.color !== null && colorsForSize(variants, first.size ?? '').length > 0
-      ? first.color
-      : null
+    return first ? firstInStockColor(variants, first.size ?? '') : null
   })
 
   const selected = pickVariant(variants, size, color)
@@ -62,6 +60,7 @@ export default function QuickAddSheet({ product, onClose, onAdded }: QuickAddShe
 
   useEffect(() => {
     const prevOverflow = document.body.style.overflow
+    const prevFocus = document.activeElement as HTMLElement | null
     document.body.style.overflow = 'hidden'
     closeRef.current?.focus()
     const onKey = (e: KeyboardEvent) => {
@@ -71,6 +70,7 @@ export default function QuickAddSheet({ product, onClose, onAdded }: QuickAddShe
     return () => {
       document.body.style.overflow = prevOverflow
       document.removeEventListener('keydown', onKey)
+      if (prevFocus && document.contains(prevFocus)) prevFocus.focus()
     }
   }, [])
 
@@ -96,7 +96,7 @@ export default function QuickAddSheet({ product, onClose, onAdded }: QuickAddShe
         role="dialog"
         aria-modal="true"
         aria-label={product.name}
-        className="relative w-full md:max-w-md bg-white rounded-t-2xl md:rounded-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] max-h-[85vh] overflow-y-auto shadow-xl"
+        className="relative w-full md:max-w-md bg-white rounded-t-2xl md:rounded-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] max-h-[85dvh] overflow-y-auto shadow-xl"
       >
         <div className="flex items-start gap-3 mb-5">
           <img

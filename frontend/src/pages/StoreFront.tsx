@@ -257,7 +257,7 @@ export const StoreFront = () => {
 
         <div className="mt-12 mb-20">
           <h2 className="text-2xl font-bold text-gray-900 mb-8">Kolleksiya ({products.length})</h2>
-          <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-x-3 gap-y-6 sm:gap-8">
+          <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-x-3 gap-y-6 sm:gap-8">
             {products.map((p, index) => (
               <ProductCard key={p.id} product={p} priority={index < 4} />
             ))}
@@ -335,7 +335,7 @@ export const StoreFront = () => {
           <h2 className="text-sm font-bold tracking-widest uppercase text-gray-400">Yeni Kolleksiya</h2>
           <span className="text-sm text-gray-400">{products.length} məhsul</span>
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-x-3 gap-y-6 sm:gap-x-8 sm:gap-y-16">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-x-3 gap-y-6 sm:gap-x-8 sm:gap-y-16">
           {products.map((p, index) => (
             <ProductCard key={p.id} product={p} priority={index < 4} />
           ))}
@@ -413,7 +413,7 @@ export const StoreFront = () => {
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12 font-sans">
         <h2 className="font-serif text-3xl text-center text-rose-950 mb-12">Eksklüziv Məhsullar</h2>
-        <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 gap-x-3 gap-y-6 sm:gap-10">
+        <div className="grid grid-cols-2 lg:grid-cols-3 gap-x-3 gap-y-6 sm:gap-10">
           {products.map((p, index) => (
             <ProductCard key={p.id} product={p} priority={index < 3} />
           ))}
@@ -495,7 +495,7 @@ export const StoreFront = () => {
             </a>
           )}
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-x-3 gap-y-6 sm:gap-6">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-x-3 gap-y-6 sm:gap-6">
           {products.map((p, index) => (
             <ProductCard key={p.id} product={p} priority={index < 4} />
           ))}
