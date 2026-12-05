@@ -70,10 +70,10 @@ Release gates: encrypted backup first; Founder approval for production migration
 
 - **Stale Cookie `AllowAny` Fix (`apps/accounts/authentication.py`):** Expired/invalid `access_token` cookies no longer return `401` on public/auth endpoints.
 - **Image Spoofing & Pixel-Bomb Guard (`api/validators.py`):** Restricted decoded `img.format` to `JPEG`/`PNG`/`WEBP` and capped pixels at `25_000_000`.
-- **OTP-Gated Store Activation (`api/auth_views.py`):** `StoreRegisterView` keeps `Store.STATUS_INVITED` until `VerifyEmailView` confirms OTP, then transitions `INVITED -> ACTIVE`; `is_active` enforced on `VerifyEmailView` & `PasswordResetConfirmView`.
+- **OTP-Gated Store Activation (`api/auth_views.py`):** `StoreRegisterView` keeps `Store.STATUS_INVITED` until `VerifyEmailView` confirms OTP, then transitions `INVITED -> ACTIVE`; `is_active` enforced on `VerifyEmailView` & `PasswordResetConfirmView`. *(Superseded 2026-12-05 by §1b: OTP confirmation now moves `PENDING_EMAIL -> PENDING`; `ACTIVE` requires admin approval.)*
 - **Suspended Seller Product Mutation Block & Null/Length Guards (`api/seller_views.py`):** `SUSPENDED` sellers get `403` on product writes; null/overlength `name`/`size`/`color` return `400` instead of `500`.
 - **Review/Report Integrity (`api/views.py`):** Self-reviews blocked (`400`); reports restricted to active stores & published active-store products (`404`).
-- **Frontend & Brand Assets (`frontend/`):** Added `logo-square.png` & `og-default.jpg` + dark `favicon.svg` backdrop; wired `Home.tsx` `?search=`; fixed `StoreRegister.tsx` error parser; added `res.ok` guards across `EditProduct.tsx` (plus numeric/custom sizes), `Profile.tsx`, `Settings.tsx`, `AdminReports.tsx`; moved Excel import error into `Dashboard.tsx` modal; added `?intent=seller` curated onboarding guidance to `Contact.tsx`; added admin cross-links; cleaned `sitemap.js` fallback & `Stores.tsx` schema.
+- **Frontend & Brand Assets (`frontend/`):** Added `logo-square.png` & `og-default.jpg` + dark `favicon.svg` backdrop; wired `Home.tsx` `?search=`; fixed `StoreRegister.tsx` error parser; added `res.ok` guards across `EditProduct.tsx` (plus numeric/custom sizes), `Profile.tsx`, `Settings.tsx`, `AdminReports.tsx`; moved Excel import error into `Dashboard.tsx` modal; added `?intent=seller` curated onboarding guidance to `Contact.tsx`; *(superseded 2026-12-05 by open applications: the guidance now points to `/store-register` with admin review)*; added admin cross-links; cleaned `sitemap.js` fallback & `Stores.tsx` schema.
 
 ---
 
