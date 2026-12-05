@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { buildVariants, addOption, cellKey } from '../src/utils/variantGrid.ts'
+import { buildVariants, addOption, cellKey, normalizePrice } from '../src/utils/variantGrid.ts'
 
 test('buildVariants skips blank and 0', () => {
   const stock = {
@@ -42,4 +42,20 @@ test('buildVariants trims and dedupes', () => {
   assert.deepEqual(addOption(['M'], ' m '), ['M'])
   assert.deepEqual(addOption(['M'], '  '), ['M'])
   assert.deepEqual(addOption(['M'], ' XL '), ['M', 'XL'])
+})
+
+test('normalizePrice accepts comma or dot decimals', () => {
+  assert.equal(normalizePrice('45,5'), '45.5')
+  assert.equal(normalizePrice(' 45.50 '), '45.50')
+  assert.equal(normalizePrice('20'), '20')
+})
+
+test('normalizePrice rejects zero, junk and more than 2 decimals', () => {
+  assert.equal(normalizePrice(''), null)
+  assert.equal(normalizePrice('0'), null)
+  assert.equal(normalizePrice('0,00'), null)
+  assert.equal(normalizePrice('abc'), null)
+  assert.equal(normalizePrice('12.345'), null)
+  assert.equal(normalizePrice('-5'), null)
+  assert.equal(normalizePrice('1.2.3'), null)
 })

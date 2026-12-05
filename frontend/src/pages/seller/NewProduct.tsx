@@ -7,9 +7,10 @@ import { SellerLayout } from '../../components/SellerLayout';
 import { StickyActionBar } from '../../components/StickyActionBar';
 import { errorMessage, parseApiError } from '../../utils/apiErrors';
 import { PREDEFINED_SIZES, PREDEFINED_COLORS } from '../../config/productOptions';
-import { addOption, buildVariants, cellKey } from '../../utils/variantGrid';
+import { addOption, buildVariants, cellKey, normalizePrice } from '../../utils/variantGrid';
 
 const NO_STOCK_MSG = 'Ən azı bir ölçü/rəng üçün stok daxil edin.';
+const BAD_PRICE_MSG = 'Qiyməti düzgün daxil edin, məsələn 45.50 və ya 45,50.';
 
 interface ChipGroupProps {
   label: string;
@@ -64,6 +65,7 @@ const ChipGroup = ({ label, presets, custom, selected, onToggle, onAdd }: ChipGr
           <input
             type="text"
             autoFocus
+            maxLength={50}
             aria-label={`${label}: yeni`}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
@@ -184,7 +186,13 @@ export const NewProduct = () => {
       document.getElementById('new-product-main-image')?.focus();
       return;
     }
-    const variants = buildVariants(sizes, colors, formData.price, stock);
+    const price = normalizePrice(formData.price);
+    if (!price) {
+      setError(BAD_PRICE_MSG);
+      document.getElementById('new-product-price')?.focus();
+      return;
+    }
+    const variants = buildVariants(sizes, colors, price, stock);
     if (variants.length === 0) {
       setError(NO_STOCK_MSG);
       return;

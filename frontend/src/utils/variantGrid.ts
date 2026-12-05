@@ -28,3 +28,10 @@ export const addOption = (list: string[], value: string): string[] => {
   if (list.some((x) => x.toLowerCase() === v.toLowerCase())) return list
   return [...list, v]
 }
+
+/** Accepts "45,5" or "45.50"; returns a dot-decimal string > 0 with at most 2 decimals, else null. */
+export const normalizePrice = (raw: string): string | null => {
+  const v = raw.trim().replace(',', '.')
+  if (!/^\d+(\.\d{1,2})?$/.test(v)) return null
+  return Number(v) > 0 ? v : null
+}
