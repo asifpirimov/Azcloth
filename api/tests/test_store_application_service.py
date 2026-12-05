@@ -165,3 +165,43 @@ class SnapshotAndSubmitTests(TestCase):
         first.refresh_from_db()
         self.assertEqual(first.data['name'], 'Moda')
         self.assertEqual(second.data['name'], 'Moda 2')
+
+
+class LengthLimitTests(SimpleTestCase):
+    def test_each_limit_rejected_with_message(self):
+        from apps.stores.applications import LENGTH_LIMITED_FIELDS
+        long_url = 'https://example.com/' + 'a' * 200
+        values = {
+            'name': 'n' * 256, 'city': 'c' * 101, 'district': 'd' * 101,
+            'instagram_url': long_url, 'tiktok_url': long_url, 'other_url': long_url,
+        }
+        for key, value in values.items():
+            with self.subTest(field=key):
+                limit = Store._meta.get_field(key).max_length
+                with self.assertRaises(ValidationError) as ctx:
+                    clean_application_fields(valid_physical(**{key: value}))
+                self.assertEqual(ctx.exception.detail[key], [f'Maksimum {limit} simvol ola bilər.'])
+        for key in ('phone', 'whatsapp_number'):
+            self.assertIn(key, LENGTH_LIMITED_FIELDS)
+
+    def test_limit_applies_in_partial_mode(self):
+        with self.assertRaises(ValidationError) as ctx:
+            clean_application_fields({'name': 'n' * 256}, partial=True)
+        self.assertIn('name', ctx.exception.detail)
+
+    def test_value_at_limit_accepted(self):
+        cleaned = clean_application_fields(valid_physical(name='n' * 255, city='c' * 100))
+        self.assertEqual(len(cleaned['name']), 255)
+
+
+class UniqueSlugLengthTests(TestCase):
+    def test_long_name_with_collision_fits_slug_field(self):
+        from apps.stores.applications import unique_store_slug
+        name = 'a' * 255
+        first = unique_store_slug(name)
+        self.assertEqual(len(first), 255)
+        Store.objects.create(name=name, slug=first)
+        second = unique_store_slug(name)
+        self.assertNotEqual(first, second)
+        self.assertLessEqual(len(second), 255)
+        self.assertTrue(second.endswith('-1'))

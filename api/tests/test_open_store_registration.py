@@ -173,6 +173,24 @@ class OpenStoreRegistrationTests(TestCase):
         self.assertIn('instagram_url', res.json())
         self.assertEqual(User.objects.count(), 0)
 
+    @patch('api.auth_views._send_otp_email')
+    def test_over_length_fields_rejected_without_side_effects(self, _mock_send):
+        cases = {
+            'name': 'n' * 256,
+            'city': 'c' * 101,
+            'instagram_url': 'https://instagram.com/' + 'a' * 200,
+        }
+        for key, value in cases.items():
+            with self.subTest(field=key):
+                cache.clear()
+                data = payload(store_type='PHYSICAL', district='Nəsimi', address='x')
+                data.update({'city': 'Bakı', key: value})
+                res = self.client.post(URL, data, format='json')
+                self.assertEqual(res.status_code, 400, res.content)
+                self.assertIn(key, res.json())
+                self.assertEqual(User.objects.count(), 0)
+                self.assertEqual(Store.objects.count(), 0)
+
     def test_store_token_verify_removed(self):
         res = self.client.get('/api/auth/store-token-verify/?token=x')
         self.assertEqual(res.status_code, 404)

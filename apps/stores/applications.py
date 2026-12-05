@@ -10,6 +10,11 @@ from .models import Store, StoreApplication
 REQUIRED_MSG = 'Bu sahə tələb olunur.'
 STORE_TYPE_MSG = 'Mağaza növü ONLINE və ya PHYSICAL olmalıdır.'
 
+MAX_LENGTH_MSG = 'Maksimum {n} simvol ola bilər.'
+LENGTH_LIMITED_FIELDS = (
+    'name', 'whatsapp_number', 'phone', 'city', 'district',
+    'instagram_url', 'tiktok_url', 'other_url',
+)
 TEXT_FIELDS = ('name', 'description', 'phone', 'city', 'district', 'address')
 URL_FIELDS = ('instagram_url', 'tiktok_url', 'other_url')
 ADDRESS_FIELDS = ('city', 'district', 'address')
@@ -21,11 +26,13 @@ APPLICATION_FIELDS = (
 
 def unique_store_slug(name: str) -> str:
     """Slugify ``name`` and add a -1, -2 ... suffix until it is unused."""
-    base_slug = slugify(name) or 'magaza'
+    max_len = Store._meta.get_field('slug').max_length
+    base_slug = (slugify(name) or 'magaza')[:max_len].strip('-') or 'magaza'
     slug = base_slug
     counter = 1
     while Store.objects.filter(slug=slug).exists():
-        slug = f"{base_slug}-{counter}"
+        suffix = f"-{counter}"
+        slug = f"{base_slug[:max_len - len(suffix)].rstrip('-')}{suffix}"
         counter += 1
     return slug
 
@@ -107,6 +114,11 @@ def clean_application_fields(data, *, partial=False):
                 cleaned[key] = validate_safe_url(data.get(key), field_name=key)
             except ValidationError as exc:
                 errors[key] = [str(m) for m in exc.detail]
+
+    for key in LENGTH_LIMITED_FIELDS:
+        limit = Store._meta.get_field(key).max_length
+        if key in cleaned and key not in errors and len(cleaned[key]) > limit:
+            errors[key] = [MAX_LENGTH_MSG.format(n=limit)]
 
     if errors:
         raise ValidationError(errors)
