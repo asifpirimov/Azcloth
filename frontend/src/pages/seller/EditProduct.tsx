@@ -7,6 +7,7 @@ import { SellerLayout } from '../../components/SellerLayout';
 import { StickyActionBar } from '../../components/StickyActionBar';
 import { errorMessage, parseApiError } from '../../utils/apiErrors';
 import { fallbackToPlaceholder, getImageUrl } from '../../utils/url';
+import { PREDEFINED_SIZES, PREDEFINED_COLORS } from '../../config/productOptions';
 
 interface Variant {
   id?: number;
@@ -20,9 +21,6 @@ interface ExistingImage {
   id: number;
   image: string;
 }
-
-const PREDEFINED_SIZES = ['XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL', '3XL', '36', '38', '40', '42', '44', '46', 'One Size'];
-const PREDEFINED_COLORS = ['Qara', 'Ağ', 'Qırmızı', 'Göy', 'Yaşıl', 'Sarı', 'Boz', 'Qəhvəyi', 'Çəhrayı', 'Bənövşəyi', 'Narıncı', 'Bej', 'Çoxrəngli'];
 
 export const EditProduct = () => {
   const { user } = useAuth();

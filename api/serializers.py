@@ -1,3 +1,5 @@
+import json
+
 from rest_framework import serializers
 from apps.products.models import Product, ProductVariant, Category, ProductReview, ProductImage, ProductReviewImage
 from apps.stores.models import Store, StoreReport, StoreReportImage
@@ -224,12 +226,30 @@ class ProductSerializer(serializers.ModelSerializer):
 PUBLISH_REQUIRES_IMAGE_MSG = "Məhsulu dərc etmək üçün əsas şəkil yükləyin."
 PUBLISH_REQUIRES_PRICED_VARIANT_MSG = "Məhsulu dərc etmək üçün qiyməti 0-dan böyük olan ən azı bir variant əlavə edin."
 VARIANT_PRICE_POSITIVE_MSG = "Variant qiyməti 0-dan böyük olmalıdır."
+MAX_VARIANTS_PER_PRODUCT = 100
+VARIANTS_BAD_JSON_MSG = "Variant məlumatları düzgün JSON formatında deyil."
+VARIANTS_NOT_LIST_MSG = "Variant məlumatları siyahı formatında olmalıdır."
+VARIANTS_EMPTY_MSG = "Ən azı bir variant əlavə edin."
+VARIANTS_TOO_MANY_MSG = "Ən çox 100 variant əlavə edilə bilər."
+VARIANT_NOT_OBJECT_MSG = "Hər bir variant obyekt formatında olmalıdır."
+VARIANT_SIZE_TOO_LONG_MSG = "Ölçü maksimum 50 simvol ola bilər."
+VARIANT_COLOR_TOO_LONG_MSG = "Rəng maksimum 50 simvol ola bilər."
+VARIANT_DUPLICATE_MSG = "Eyni ölçü və rəng birdən çox dəfə əlavə edilib."
+
+
+class RawJSONField(serializers.JSONField):
+    """JSONField that hands the raw value to validate_<field>, which owns parsing and messages."""
+
+    def to_internal_value(self, data):
+        return data
 
 
 class SellerProductCreateSerializer(serializers.ModelSerializer):
     # CharField so the shared Decimal validator owns all price rules and messages.
-    price = serializers.CharField(write_only=True)
-    stock = serializers.IntegerField(write_only=True)
+    # price/stock are required unless a `variants` list is sent (checked in validate()).
+    price = serializers.CharField(write_only=True, required=False)
+    stock = serializers.IntegerField(write_only=True, required=False)
+    variants = RawJSONField(write_only=True, required=False)
     size = serializers.CharField(max_length=50, required=False, allow_blank=True, write_only=True, default='')
     color = serializers.CharField(max_length=50, required=False, allow_blank=True, write_only=True, default='')
     status = serializers.ChoiceField(
@@ -244,7 +264,7 @@ class SellerProductCreateSerializer(serializers.ModelSerializer):
     
     class Meta:
         model = Product
-        fields = ['id', 'name', 'description', 'category_id', 'main_image', 'price', 'stock', 'size', 'color', 'status']
+        fields = ['id', 'name', 'description', 'category_id', 'main_image', 'price', 'stock', 'size', 'color', 'variants', 'status']
 
     def validate_price(self, value):
         from .validators import validate_variant_price
@@ -260,30 +280,75 @@ class SellerProductCreateSerializer(serializers.ModelSerializer):
         from .validators import validate_image_upload
         return validate_image_upload(value, max_mb=5)
 
+    def validate_variants(self, value):
+        if isinstance(value, (str, bytes)):
+            try:
+                value = json.loads(value)
+            except (TypeError, ValueError):
+                raise serializers.ValidationError(VARIANTS_BAD_JSON_MSG)
+        if not isinstance(value, list):
+            raise serializers.ValidationError(VARIANTS_NOT_LIST_MSG)
+        return value
+
+    def _clean_variants(self, items):
+        from .validators import validate_variant_price, validate_variant_stock
+        if not items:
+            raise serializers.ValidationError(VARIANTS_EMPTY_MSG)
+        if len(items) > MAX_VARIANTS_PER_PRODUCT:
+            raise serializers.ValidationError(VARIANTS_TOO_MANY_MSG)
+        cleaned, seen = [], set()
+        for item in items:
+            if not isinstance(item, dict):
+                raise serializers.ValidationError(VARIANT_NOT_OBJECT_MSG)
+            price = validate_variant_price(item.get('price'), label='Variant qiyməti')
+            stock = validate_variant_stock(item.get('stock'), label='Variant stoku')
+            size = str(item.get('size') or '').strip()
+            color = str(item.get('color') or '').strip()
+            if len(size) > 50:
+                raise serializers.ValidationError(VARIANT_SIZE_TOO_LONG_MSG)
+            if len(color) > 50:
+                raise serializers.ValidationError(VARIANT_COLOR_TOO_LONG_MSG)
+            key = (size.lower(), color.lower())
+            if key in seen:
+                raise serializers.ValidationError(VARIANT_DUPLICATE_MSG)
+            seen.add(key)
+            cleaned.append({'size': size, 'color': color, 'price': price, 'stock': stock})
+        return cleaned
+
     def validate(self, attrs):
         # Publishing rule: a PUBLISHED product needs a main image and a variant
         # priced above zero (price > 0 is already enforced by validate_price).
         if attrs.get('status') == Product.STATUS_PUBLISHED and not attrs.get('main_image'):
             raise serializers.ValidationError({'main_image': [PUBLISH_REQUIRES_IMAGE_MSG]})
+        if 'variants' in attrs:
+            try:
+                attrs['variants'] = self._clean_variants(attrs['variants'])
+            except serializers.ValidationError as exc:
+                raise serializers.ValidationError({'variants': exc.detail})
+        else:
+            missing = {f: [self.fields[f].error_messages['required']] for f in ('price', 'stock') if f not in attrs}
+            if missing:
+                raise serializers.ValidationError(missing)
         return attrs
 
     def create(self, validated_data):
-        price = validated_data.pop('price')
-        stock = validated_data.pop('stock')
+        variants = validated_data.pop('variants', None)
+        price = validated_data.pop('price', None)
+        stock = validated_data.pop('stock', None)
         size = (validated_data.pop('size', '') or '').strip()
         color = (validated_data.pop('color', '') or '').strip()
+        if variants is None:
+            variants = [{'size': size, 'color': color, 'price': price, 'stock': stock}]
 
         product = Product(**validated_data)
         product.save_with_unique_slug()
-        
-        ProductVariant.objects.create(
-            product=product,
-            sku=f"SKU-{product.id}",
-            size=size,
-            color=color,
-            price=price,
-            stock=stock
-        )
+
+        for index, variant in enumerate(variants, start=1):
+            ProductVariant.objects.create(
+                product=product,
+                sku=f"SKU-{product.id}" if index == 1 else f"SKU-{product.id}-{index}",
+                **variant,
+            )
         return product
 
 from apps.products.models import ProductReport, ProductReportImage

@@ -6,6 +6,89 @@ import { SEO } from '../../components/SEO';
 import { SellerLayout } from '../../components/SellerLayout';
 import { StickyActionBar } from '../../components/StickyActionBar';
 import { errorMessage, parseApiError } from '../../utils/apiErrors';
+import { PREDEFINED_SIZES, PREDEFINED_COLORS } from '../../config/productOptions';
+import { addOption, buildVariants, cellKey, normalizePrice } from '../../utils/variantGrid';
+
+const NO_STOCK_MSG = 'Ən azı bir ölçü/rəng üçün stok daxil edin.';
+const BAD_PRICE_MSG = 'Qiyməti düzgün daxil edin, məsələn 45.50 və ya 45,50.';
+
+interface ChipGroupProps {
+  label: string;
+  presets: string[];
+  custom: string[];
+  selected: string[];
+  onToggle: (value: string) => void;
+  onAdd: (value: string) => void;
+}
+
+const ChipGroup = ({ label, presets, custom, selected, onToggle, onAdd }: ChipGroupProps) => {
+  const [adding, setAdding] = useState(false);
+  const [draft, setDraft] = useState('');
+  const chipBase = 'min-h-10 px-4 rounded-full border text-sm font-bold transition';
+
+  const commit = () => {
+    if (draft.trim()) onAdd(draft);
+    setDraft('');
+    setAdding(false);
+  };
+
+  return (
+    <div className="sm:col-span-2">
+      <p className="block text-sm font-bold text-gray-900 mb-2">{label}</p>
+      <div className="flex flex-wrap gap-2">
+        {[...presets, ...custom].map((opt) => {
+          const on = selected.includes(opt);
+          return (
+            <button
+              key={opt}
+              type="button"
+              aria-pressed={on}
+              onClick={() => onToggle(opt)}
+              className={`${chipBase} ${on ? 'bg-orange-500 border-orange-500 text-white' : 'bg-white border-gray-200 text-gray-700'}`}
+            >
+              {opt}
+            </button>
+          );
+        })}
+        {!adding && (
+          <button
+            type="button"
+            onClick={() => setAdding(true)}
+            className={`${chipBase} bg-white border-dashed border-gray-300 text-gray-600`}
+          >
+            + yeni
+          </button>
+        )}
+      </div>
+      {adding && (
+        <div className="mt-3 flex gap-2">
+          <input
+            type="text"
+            autoFocus
+            maxLength={50}
+            aria-label={`${label}: yeni`}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                commit();
+              }
+            }}
+            className="min-w-0 flex-1 min-h-10 bg-gray-50 border border-gray-200 rounded-xl px-4 outline-none focus:border-orange-500 transition"
+          />
+          <button
+            type="button"
+            onClick={commit}
+            className="min-h-10 px-4 rounded-xl bg-orange-500 text-white text-sm font-bold"
+          >
+            Əlavə et
+          </button>
+        </div>
+      )}
+    </div>
+  );
+};
 
 // Backend rule (A2.6): a PUBLISHED product needs a main image; drafts may be saved without one.
 const MAIN_IMAGE_REQUIRED_MSG = 'Məhsulu dərc etmək üçün əsas şəkil yükləyin.';
@@ -20,11 +103,30 @@ export const NewProduct = () => {
     description: '',
     category_id: '',
     price: '',
-    stock: '',
-    size: '',
-    color: '',
     status: 'PUBLISHED',
   });
+  const [customSizes, setCustomSizes] = useState<string[]>([]);
+  const [customColors, setCustomColors] = useState<string[]>([]);
+  const [pickedSizes, setPickedSizes] = useState<string[]>([]);
+  const [pickedColors, setPickedColors] = useState<string[]>([]);
+  const [stock, setStock] = useState<Record<string, string>>({});
+
+  // Selected values in list order (presets first, then custom in the order added) so the grid is stable.
+  const sizes = [...PREDEFINED_SIZES, ...customSizes].filter((v) => pickedSizes.includes(v));
+  const colors = [...PREDEFINED_COLORS, ...customColors].filter((v) => pickedColors.includes(v));
+  const variantCount = buildVariants(sizes, colors, formData.price, stock).length;
+  const toggle = (set: React.Dispatch<React.SetStateAction<string[]>>) => (v: string) =>
+    set((prev) => (prev.includes(v) ? prev.filter((x) => x !== v) : [...prev, v]));
+  const addCustom =
+    (presets: string[], custom: string[], setCustom: (l: string[]) => void, setPicked: React.Dispatch<React.SetStateAction<string[]>>) =>
+    (value: string) => {
+      const all = [...presets, ...custom];
+      const next = addOption(all, value);
+      const entry = next.length > all.length ? next[next.length - 1] : all.find((x) => x.toLowerCase() === value.trim().toLowerCase());
+      if (!entry) return;
+      if (next.length > all.length) setCustom([...custom, entry]);
+      setPicked((prev) => (prev.includes(entry) ? prev : [...prev, entry]));
+    };
   const [image, setImage] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
 
@@ -84,6 +186,17 @@ export const NewProduct = () => {
       document.getElementById('new-product-main-image')?.focus();
       return;
     }
+    const price = normalizePrice(formData.price);
+    if (!price) {
+      setError(BAD_PRICE_MSG);
+      document.getElementById('new-product-price')?.focus();
+      return;
+    }
+    const variants = buildVariants(sizes, colors, price, stock);
+    if (variants.length === 0) {
+      setError(NO_STOCK_MSG);
+      return;
+    }
     setLoading(true);
 
     const token = localStorage.getItem('azcloth_token');
@@ -97,10 +210,7 @@ export const NewProduct = () => {
     payload.append('name', formData.name);
     payload.append('description', formData.description);
     payload.append('category_id', formData.category_id);
-    payload.append('price', formData.price);
-    payload.append('stock', formData.stock);
-    payload.append('size', formData.size);
-    payload.append('color', formData.color);
+    payload.append('variants', JSON.stringify(variants));
     payload.append('status', formData.status);
     if (image) {
       payload.append('main_image', image);
@@ -121,11 +231,12 @@ export const NewProduct = () => {
 
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        const parsed = parseApiError(data, 'Məhsul əlavə edilərkən xəta baş verdi.', ['main_image']);
+        const parsed = parseApiError(data, 'Məhsul əlavə edilərkən xəta baş verdi.', ['main_image', 'variants']);
         if (parsed.fields.main_image) {
           setMainImageError(parsed.fields.main_image);
           throw new Error(parsed.fields.main_image);
         }
+        if (parsed.fields.variants) throw new Error(parsed.fields.variants);
         throw new Error(parsed.message);
       }
 
@@ -198,64 +309,77 @@ export const NewProduct = () => {
               </select>
             </div>
 
-            <div>
-              <label htmlFor="new-product-price" className="block text-sm font-bold text-gray-900 mb-2">Qiymət (AZN)</label>
+            <ChipGroup
+              label="Ölçülər"
+              presets={PREDEFINED_SIZES}
+              custom={customSizes}
+              selected={pickedSizes}
+              onToggle={toggle(setPickedSizes)}
+              onAdd={addCustom(PREDEFINED_SIZES, customSizes, setCustomSizes, setPickedSizes)}
+            />
+            <ChipGroup
+              label="Rənglər"
+              presets={PREDEFINED_COLORS}
+              custom={customColors}
+              selected={pickedColors}
+              onToggle={toggle(setPickedColors)}
+              onAdd={addCustom(PREDEFINED_COLORS, customColors, setCustomColors, setPickedColors)}
+            />
+
+            <div className="sm:col-span-2">
+              <label htmlFor="new-product-price" className="block text-sm font-bold text-gray-900 mb-2">Qiymət (hamısı üçün)</label>
               <input
-                type="number"
+                type="text"
                 inputMode="decimal"
-                step="0.01"
-                min="0.01"
                 placeholder="0.00"
                 id="new-product-price"
                 name="price"
                 value={formData.price}
                 onChange={handleChange}
-                className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 outline-none focus:border-orange-500 transition"
+                className="w-full min-h-10 bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 outline-none focus:border-orange-500 transition"
                 required
               />
             </div>
 
-            <div>
-              <label htmlFor="new-product-stock" className="block text-sm font-bold text-gray-900 mb-2">Stok (Ədəd)</label>
-              <input
-                type="number"
-                inputMode="numeric"
-                step="1"
-                min="0"
-                placeholder="0"
-                id="new-product-stock"
-                name="stock"
-                value={formData.stock}
-                onChange={handleChange}
-                className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 outline-none focus:border-orange-500 transition"
-                required
-              />
-            </div>
-
-            <div>
-              <label htmlFor="new-product-size" className="block text-sm font-bold text-gray-900 mb-2">İlkin Ölçü (İstəyə bağlı)</label>
-              <input
-                type="text"
-                id="new-product-size"
-                name="size"
-                value={formData.size}
-                onChange={handleChange}
-                placeholder="Məs: S, M, L və ya 38"
-                className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 outline-none focus:border-orange-500 transition"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="new-product-color" className="block text-sm font-bold text-gray-900 mb-2">İlkin Rəng (İstəyə bağlı)</label>
-              <input
-                type="text"
-                id="new-product-color"
-                name="color"
-                value={formData.color}
-                onChange={handleChange}
-                placeholder="Məs: Qara, Ağ"
-                className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 outline-none focus:border-orange-500 transition"
-              />
+            <div className="sm:col-span-2">
+              <p className="block text-sm font-bold text-gray-900 mb-2">Stok</p>
+              <div className="overflow-x-auto rounded-xl border border-gray-200">
+                <table className="border-collapse text-sm">
+                  <thead>
+                    <tr>
+                      <th className="sticky left-0 bg-white p-2" />
+                      {(colors.length ? colors : ['']).map((c) => (
+                        <th key={c} className="p-2 text-left font-bold text-gray-700 whitespace-nowrap">{c}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(sizes.length ? sizes : ['']).map((sz) => (
+                      <tr key={sz}>
+                        <th scope="row" className="sticky left-0 bg-white p-2 text-left font-bold text-gray-700 whitespace-nowrap">{sz}</th>
+                        {(colors.length ? colors : ['']).map((c) => {
+                          const key = cellKey(sz, c);
+                          return (
+                            <td key={key} className="p-1">
+                              <input
+                                type="number"
+                                min={0}
+                                step={1}
+                                inputMode="numeric"
+                                aria-label={[sz, c].some(Boolean) ? `Stok: ${[sz, c].filter(Boolean).join(' / ')}` : 'Stok'}
+                                value={stock[key] ?? ''}
+                                onChange={(e) => setStock((prev) => ({ ...prev, [key]: e.target.value }))}
+                                className="w-20 min-h-10 bg-gray-50 border border-gray-200 rounded-lg px-2 text-center outline-none focus:border-orange-500"
+                              />
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p className="mt-2 text-sm text-gray-500">{variantCount} variant yaradılacaq</p>
             </div>
 
             <div className="sm:col-span-2">
