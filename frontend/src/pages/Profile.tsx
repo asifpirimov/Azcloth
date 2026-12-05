@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { User, Mail, Lock, LogOut, ChevronRight } from 'lucide-react';
+import { User, Mail, Lock, LogOut, ChevronRight, Phone } from 'lucide-react';
 import { SEO } from '../components/SEO';
+import { formatAzPhone } from '../utils/phone';
 
 export const Profile = () => {
 
@@ -21,6 +22,42 @@ export const Profile = () => {
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState('');
   const [error, setError] = useState('');
+
+  // Optional personal support phone: saved on its own, independent of the main form.
+  const [savedPhone, setSavedPhone] = useState('');
+  const [phoneInput, setPhoneInput] = useState('');
+  const [phoneBusy, setPhoneBusy] = useState(false);
+  const [phoneMsg, setPhoneMsg] = useState('');
+  const [phoneError, setPhoneError] = useState('');
+
+  const savePhone = async (value: string) => {
+    setPhoneMsg('');
+    setPhoneError('');
+    setPhoneBusy(true);
+    const token = localStorage.getItem('azcloth_token');
+    try {
+      const res = await fetch(`${import.meta.env.VITE_API_URL}/api/auth/profile/`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({ support_phone: value })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || data.detail || 'Nömrə yadda saxlanmadı.');
+      }
+      const next: string = data.support_phone || '';
+      setSavedPhone(next);
+      setPhoneInput('');
+      setPhoneMsg(next ? 'Nömrə yadda saxlanıldı.' : 'Nömrə silindi.');
+    } catch (err: any) {
+      setPhoneError(err.message || 'Nömrə yadda saxlanmadı.');
+    } finally {
+      setPhoneBusy(false);
+    }
+  };
 
   useEffect(() => {
     if (!isAuthenticated) {
@@ -47,6 +84,7 @@ export const Profile = () => {
           last_name: data.last_name || '',
           email: data.email || '',
         }));
+        setSavedPhone(data.support_phone || '');
       })
       .catch((err: any) => {
         setError(err?.message || 'Profil məlumatları yüklənərkən xəta baş verdi.');
@@ -98,7 +136,9 @@ export const Profile = () => {
       }
 
       // Update auth context with new user data
-      login({ user: data, access: token!, refresh: '' });
+      // Keep the personal support phone out of the stored (localStorage) auth user.
+      const { support_phone: _supportPhone, ...storedUser } = data;
+      login({ user: storedUser, access: token!, refresh: '' });
       setSuccess('Məlumatlarınız uğurla yeniləndi!');
       setFormData(prev => ({ ...prev, old_password: '', new_password: '', confirm_password: '' }));
     } catch (err: any) {
@@ -213,6 +253,79 @@ export const Profile = () => {
               placeholder="email@example.com"
             />
           </div>
+        </div>
+
+        {/* Support phone (optional, saved separately) */}
+        <div className="bg-white rounded-3xl border border-gray-100 p-8 shadow-sm">
+          <div className="flex items-center gap-2 mb-3">
+            <Phone size={18} className="text-gray-400" />
+            <h2 className="font-bold text-gray-900">Telefon nömrəsi (istəyə bağlı)</h2>
+          </div>
+          <p className="text-sm text-gray-500 mb-5">
+            Yalnız AzCloth komandası problem olduqda sizinlə əlaqə saxlamaq üçün istifadə edir. Mağazalara və digər istifadəçilərə göstərilmir.
+          </p>
+          {savedPhone && (
+            <p className="mb-4 text-sm text-gray-900">
+              Saxlanılan nömrə: <span className="font-bold">{formatAzPhone(savedPhone)}</span>
+            </p>
+          )}
+          {phoneMsg && (
+            <div className="mb-4 p-3 bg-green-50 text-green-700 rounded-xl text-sm font-medium border border-green-100">
+              ✓ {phoneMsg}
+            </div>
+          )}
+          {phoneError && (
+            <div className="mb-4 p-3 bg-red-50 text-red-600 rounded-xl text-sm font-medium border border-red-100" role="alert">
+              {phoneError}
+            </div>
+          )}
+          <label htmlFor="support_phone" className="block text-xs font-bold text-gray-500 mb-2 uppercase tracking-wider">
+            Telefon
+          </label>
+          <input
+            id="support_phone"
+            type="tel"
+            inputMode="tel"
+            autoComplete="tel"
+            value={phoneInput}
+            onChange={(e) => setPhoneInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                if (phoneInput.trim() && !phoneBusy) savePhone(phoneInput.trim());
+              }
+            }}
+            className="w-full min-h-[44px] bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 outline-none focus:border-orange-500 transition text-sm"
+            placeholder="050 123 45 67"
+          />
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              disabled={phoneBusy || !phoneInput.trim()}
+              onClick={() => savePhone(phoneInput.trim())}
+              className="min-h-[44px] bg-gray-900 text-white font-bold px-6 rounded-xl hover:bg-gray-800 transition disabled:opacity-60"
+            >
+              {phoneBusy ? 'Yüklənir...' : 'Yadda saxla'}
+            </button>
+            {savedPhone && (
+              <button
+                type="button"
+                disabled={phoneBusy}
+                onClick={() => savePhone('')}
+                className="min-h-[44px] px-4 text-sm font-medium text-gray-500 hover:text-red-500 transition disabled:opacity-60"
+              >
+                Nömrəni sil
+              </button>
+            )}
+          </div>
+          {user?.role === 'SELLER' && (
+            <p className="mt-5 text-sm text-gray-500">
+              Mağazanın WhatsApp və əlaqə nömrələri:{' '}
+              <Link to="/seller/settings" className="inline-flex items-center min-h-[44px] font-bold text-orange-500 hover:text-orange-600">
+                Ayarlar
+              </Link>
+            </p>
+          )}
         </div>
 
         {/* Password */}

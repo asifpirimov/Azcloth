@@ -10,6 +10,7 @@ from rest_framework.pagination import PageNumberPagination
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.accounts.models import VIEW_SUPPORT_PHONE_PERM
 from apps.stores.applications import snapshot
 from apps.stores.models import Store, StoreApplication
 
@@ -93,6 +94,10 @@ class AdminApplicationDetailView(APIView):
         ]
         store_data = snapshot(store)
         store_data.update(status=store.status, slug=store.slug, admin_note=store.admin_note)
+        # Personal support phone: only for explicitly authorised admins (superusers
+        # implicitly). Without the permission the key is absent, not null.
+        if request.user.has_perm(VIEW_SUPPORT_PHONE_PERM):
+            store_data['owner_support_phone'] = store.owner.support_phone if store.owner else ''
         return Response({'store': store_data, 'history': history})
 
 

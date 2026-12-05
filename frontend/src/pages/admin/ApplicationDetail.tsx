@@ -13,6 +13,7 @@ import {
   formatDateTime,
   safeHttpUrl,
 } from '../../utils/applicationDisplay';
+import { formatAzPhone, telHref } from '../../utils/phone';
 
 type AppData = Record<string, string | null | undefined>;
 
@@ -94,6 +95,13 @@ const Fields = ({ data }: { data: AppData }) => {
           </>
         ) : null}
       </Field>
+      {data.owner_support_phone && telHref(data.owner_support_phone) ? (
+        <Field label="Şəxsi əlaqə nömrəsi">
+          <a href={telHref(data.owner_support_phone)} className={LINK_CLASS}>
+            {formatAzPhone(data.owner_support_phone)}
+          </a>
+        </Field>
+      ) : null}
       <Field label="WhatsApp nömrəsi">
         <Phone value={data.whatsapp_number} whatsapp />
       </Field>

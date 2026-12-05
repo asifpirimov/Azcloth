@@ -5,7 +5,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
 from apps.accounts.models import User
-from .auth_serializers import RegisterSerializer, UserSerializer, StoreRegisterSerializer
+from .auth_serializers import ProfileSerializer, RegisterSerializer, UserSerializer, StoreRegisterSerializer
 from rest_framework_simplejwt.views import TokenObtainPairView
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 
@@ -635,15 +635,29 @@ class ProfileView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        return Response(UserSerializer(request.user).data)
+        return Response(ProfileSerializer(request.user).data)
 
     def patch(self, request):
         from django.core.validators import validate_email
         from django.core.exceptions import ValidationError as DjangoValidationError
         from django.contrib.auth.password_validation import validate_password
+        from rest_framework.exceptions import ValidationError as DRFValidationError
+        from .validators import AZ_CONTACT_PHONE_ERROR, validate_az_phone
 
         user = request.user
         data = request.data
+
+        # Validate the support phone before touching the user, so an invalid
+        # number saves nothing (not even other fields sent alongside it).
+        support_phone = None
+        if 'support_phone' in data:
+            raw_phone = data['support_phone']
+            if raw_phone is not None and not isinstance(raw_phone, str):
+                return Response({'error': AZ_CONTACT_PHONE_ERROR}, status=400)
+            try:
+                support_phone = validate_az_phone(raw_phone, allow_blank=True, message=AZ_CONTACT_PHONE_ERROR)
+            except DRFValidationError:
+                return Response({'error': AZ_CONTACT_PHONE_ERROR}, status=400)
 
         # Update basic fields
         if 'first_name' in data:
@@ -672,8 +686,11 @@ class ProfileView(APIView):
                 return Response({'error': ' '.join(exc.messages)}, status=400)
             user.set_password(new_password)
 
+        if support_phone is not None:
+            user.support_phone = support_phone
+
         user.save()
-        return Response(UserSerializer(user).data)
+        return Response(ProfileSerializer(user).data)
 
 
 class PasswordResetRequestView(APIView):

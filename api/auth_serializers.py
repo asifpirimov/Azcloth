@@ -27,6 +27,18 @@ class UserSerializer(serializers.ModelSerializer):
         return None
 
 
+class ProfileSerializer(UserSerializer):
+    """The user's own profile. Only ProfileView may use it: it carries support_phone.
+
+    UserSerializer stays phone-free because it is nested in reviews, reports and
+    login responses.
+    """
+
+    class Meta(UserSerializer.Meta):
+        fields = UserSerializer.Meta.fields + ['support_phone']
+        read_only_fields = fields
+
+
 class RegisterSerializer(serializers.ModelSerializer):
     password = serializers.CharField(write_only=True)
 
