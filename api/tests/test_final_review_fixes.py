@@ -242,3 +242,70 @@ class SchemeLessSocialLinkTests(Base):
                 res = client.patch(SELLER_STORE, {key: 'javascript:alert(1)'}, format='json')
                 self.assertEqual(res.status_code, 400, res.content)
                 self.assertIn(label, res.content.decode())
+
+
+class MalformedBodyTests(Base):
+    """Non-object bodies and non-string emails are 400, never 500."""
+
+    def test_register_array_body_is_400(self):
+        res = self.client.post(REGISTER_URL, data='[1, 2]', content_type='application/json')
+        self.assertEqual(res.status_code, 400, res.content)
+        self.assertIn('error', res.json())
+
+    def test_register_non_string_email_is_400(self):
+        for bad in (12345, ['a@b.az'], {'e': 1}, True):
+            with self.subTest(email=bad):
+                cache.clear()
+                res = self.client.post(REGISTER_URL, payload(email=bad), format='json')
+                self.assertEqual(res.status_code, 400, res.content)
+                self.assertIn('email', res.json())
+
+    def test_decision_array_body_is_400(self):
+        from .test_qa_open_registration import QABase
+
+        class _Probe(QABase):
+            def runTest(self):
+                pass
+
+        probe = _Probe()
+        probe.setUp()
+        _, store, _ = probe.pending_store()
+        res = probe.admin_c.post(
+            f'/api/admin/applications/{store.pk}/decision/', data='[1,2]',
+            content_type='application/json',
+        )
+        self.assertEqual(res.status_code, 400, res.content)
+        self.assertIn('error', res.json())
+
+
+class LinkLengthAfterPrefixTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.user = make_user('lenseller', User.ROLE_SELLER)
+        self.store = Store.objects.create(
+            owner=self.user, name='Len', slug='len', status=Store.STATUS_ACTIVE,
+            whatsapp_number='994501234567',
+        )
+        self.api = auth_client(self.user)
+
+    def test_200_char_scheme_less_link_is_400_with_length_message(self):
+        for key in ('instagram_url', 'tiktok_url'):
+            with self.subTest(field=key):
+                res = self.api.patch(SELLER_STORE, {key: 'a.az/' + 'x' * 195}, format='json')
+                self.assertEqual(res.status_code, 400, res.content)
+                self.assertIn('Maksimum 200 simvol ola bilər.', str(res.json()[key]))
+
+    def test_192_char_scheme_less_link_is_accepted_with_https(self):
+        raw = 'a.az/' + 'x' * 187
+        self.assertEqual(len(raw), 192)
+        res = self.api.patch(SELLER_STORE, {'instagram_url': raw}, format='json')
+        self.assertEqual(res.status_code, 200, res.content)
+        self.store.refresh_from_db()
+        self.assertEqual(self.store.instagram_url, 'https://' + raw)
+        self.assertLessEqual(len(self.store.instagram_url), 200)
+
+    def test_registration_over_length_after_prefix_is_400(self):
+        res = self.client.post(
+            REGISTER_URL, payload(instagram_url='a.az/' + 'x' * 195), format='json')
+        self.assertEqual(res.status_code, 400, res.content)
+        self.assertIn('instagram_url', res.json())

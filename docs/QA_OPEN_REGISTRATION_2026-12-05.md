@@ -124,3 +124,11 @@ All test names below are in `api/tests/test_qa_open_registration.py`. Result: PA
 - Django admin (`/django-admin/`), where staff can still set any status directly. That is admin-only and was not reviewed.
 - Rollback on the real production database and the production data pre-checks in DEPLOYMENT.md. Migrations were only exercised on scratch SQLite.
 - Load and performance testing.
+
+## Engineering response
+
+D1 and D2 are fixed in the commit that follows 856617a on feat/open-store-registration (see `git log`).
+
+- D1: `StoreRegisterView` and `AdminApplicationDecisionView` return 400 (`{'error': ...}`) for a non-object body; a non-string `email` on registration returns 400 with a field error. No more 500.
+- D2: `SellerStoreUpdateSerializer` re-checks `max_length` after the `https://` prefix is added and returns 'Maksimum 200 simvol ola bilər.'. Registration/resubmit (`clean_application_fields`) already checked length after normalisation, so it was verified safe and is covered by a new test. The stale validator copy now says the link must be a valid http(s) address.
+- Tests: the four `@unittest.expectedFailure` markers were removed with no assertion changes. New regression tests in `api/tests/test_final_review_fixes.py` (8 subtests/tests) failed before the fix and pass after. Full `manage.py test api.tests apps` on isolated SQLite: 406 tests, OK, 0 expected failures. `manage.py check` and `makemigrations --check --dry-run` clean.

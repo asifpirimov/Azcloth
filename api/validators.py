@@ -79,7 +79,7 @@ def validate_safe_url(value, field_name='URL', assume_https=False):
         validator(cleaned)
     except DjangoValidationError:
         raise ValidationError(
-            f"{field_name} yalnız http:// və ya https:// ilə başlayan düzgün URL olmalıdır."
+            f"{field_name} düzgün http(s) ünvanı olmalıdır."
         )
     return cleaned
 

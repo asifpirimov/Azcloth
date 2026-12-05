@@ -99,13 +99,21 @@ class SellerStoreUpdateSerializer(serializers.ModelSerializer):
         from .validators import validate_az_phone
         return validate_az_phone(value, allow_blank=True)
 
+    @staticmethod
+    def _limit_url_length(field, value):
+        # The https:// prefix is added after DRF's max_length check, so re-check.
+        limit = Store._meta.get_field(field).max_length
+        if len(value) > limit:
+            raise serializers.ValidationError(f'Maksimum {limit} simvol ola bilər.')
+        return value
+
     def validate_instagram_url(self, value):
         from .validators import validate_safe_url
-        return validate_safe_url(value, field_name='Instagram linki', assume_https=True)
+        return self._limit_url_length('instagram_url', validate_safe_url(value, field_name='Instagram linki', assume_https=True))
 
     def validate_tiktok_url(self, value):
         from .validators import validate_safe_url
-        return validate_safe_url(value, field_name='TikTok linki', assume_https=True)
+        return self._limit_url_length('tiktok_url', validate_safe_url(value, field_name='TikTok linki', assume_https=True))
 
     def validate_theme(self, value):
         if value not in dict(Store.THEME_CHOICES):

@@ -332,9 +332,6 @@ class RegistrationQATests(QABase):
                 res, _ = self.register(**over)
                 self.assertLess(res.status_code, 500, res.content)
 
-    # DEFECT D1: a non-string "email" reaches _rate_limit_check(email.strip()) before
-    # validation -> AttributeError -> HTTP 500 on the now-public endpoint.
-    @unittest.expectedFailure
     def test_non_string_email_is_400_not_500(self):
         for bad in (12345, ['a@b.az'], {'e': 1}, True):
             with self.subTest(email=bad):
@@ -342,9 +339,6 @@ class RegistrationQATests(QABase):
                 res, _ = self.register(email=bad)
                 self.assertEqual(res.status_code, 400, res.content)
 
-    # DEFECT D1 (same root cause): a JSON array body makes request.data a list ->
-    # request.data.get raises AttributeError -> HTTP 500.
-    @unittest.expectedFailure
     def test_json_array_body_is_400_not_500(self):
         res = self.anon.post(REGISTER, data=json.dumps([reg_payload()]), content_type='application/json')
         self.assertEqual(res.status_code, 400)
@@ -821,9 +815,6 @@ class DecisionQATests(QABase):
         self.assertEqual(res.status_code, 400)
         self.assertEqual(self.status_of(self.store), Store.STATUS_PENDING)
 
-    # DEFECT D1 (admin variant): a JSON array body makes request.data a list ->
-    # AdminApplicationDecisionView calls request.data.get -> AttributeError -> HTTP 500.
-    @unittest.expectedFailure
     def test_decision_json_array_body_is_400_not_500(self):
         url = f'{APPS}{self.store.pk}/decision/'
         res = self.admin_c.post(url, data='[1,2]', content_type='application/json')
@@ -1074,11 +1065,6 @@ class SellerPatchValidationQATests(QABase):
         self.assertNotEqual(self.store.slug, 'new-slug')
         self.assertEqual(self.store.owner, self.user)
 
-    # DEFECT D2: SellerStoreUpdateSerializer checks max_length=200 on the RAW instagram/tiktok
-    # value, then validate_safe_url(assume_https=True) prepends "https://" (8 chars). A
-    # 193-200-char scheme-less value is stored as 201-208 chars in a URLField(max_length=200):
-    # SQLite accepts it silently; PostgreSQL raises DataError -> HTTP 500 in production.
-    @unittest.expectedFailure
     def test_patch_scheme_less_url_over_200_after_normalisation_is_400(self):
         value = 'instagram.com/' + 'x' * 186  # exactly 200 raw chars
         self.assertEqual(len(value), 200)

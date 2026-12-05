@@ -549,12 +549,18 @@ class StoreRegisterView(generics.CreateAPIView):
     serializer_class = StoreRegisterSerializer
 
     def create(self, request, *args, **kwargs):
+        from collections.abc import Mapping
         from django.db import transaction
         from rest_framework.exceptions import ValidationError as DRFValidationError
         from apps.stores.applications import clean_application_fields, unique_store_slug
 
+        if not isinstance(request.data, Mapping):
+            return Response({'error': 'Sorğu məlumatları yanlış formatdadır.'}, status=400)
+
         # Rate-limit check
         email = request.data.get('email', '')
+        if not isinstance(email, str):
+            raise DRFValidationError({'email': ['Düzgün e-poçt ünvanı daxil edin.']})
         blocked, retry_after = _rate_limit_check(email, request)
         if blocked:
             resp = Response(

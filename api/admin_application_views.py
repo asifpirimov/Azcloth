@@ -1,5 +1,7 @@
 """Admin review of store applications (spec: open store registration)."""
 
+from collections.abc import Mapping
+
 from django.db import transaction
 from django.db.models import Count, OuterRef, Subquery
 from django.utils import timezone
@@ -98,6 +100,8 @@ class AdminApplicationDecisionView(APIView):
     permission_classes = [IsAdmin]
 
     def post(self, request, store_id):
+        if not isinstance(request.data, Mapping):
+            return Response({'error': 'Sorğu məlumatları yanlış formatdadır.'}, status=status.HTTP_400_BAD_REQUEST)
         action = request.data.get('action')
         if action not in ('approve', 'reject', 'note'):
             return Response({'error': 'Yanlış əməliyyat.'}, status=status.HTTP_400_BAD_REQUEST)
