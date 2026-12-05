@@ -1,20 +1,31 @@
 import { useCallback, useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
-import { Store, Save, Image as ImageIcon, Ban, EyeOff, Mail } from 'lucide-react';
+import { Store, Save, Image as ImageIcon, Ban, EyeOff, Mail, Globe, MapPin, Send } from 'lucide-react';
 import { SEO } from '../../components/SEO';
 import { SellerLayout } from '../../components/SellerLayout';
 import { StickyActionBar } from '../../components/StickyActionBar';
+import {
+  ApplicationStatusCard,
+  type StoreApplicationEntry,
+} from '../../components/seller/ApplicationStatusCard';
 import { siteConfig, supportEmailLink } from '../../config/site';
 import { errorMessage, NETWORK_ERROR_MESSAGE, parseApiError } from '../../utils/apiErrors';
 import { fallbackToPlaceholder, getImageUrl } from '../../utils/url';
 
-const INLINE_ERROR_FIELDS = ['name', 'theme', 'whatsapp_number', 'phone', 'instagram_url', 'tiktok_url', 'address', 'description'] as const;
+const INLINE_ERROR_FIELDS = ['name', 'theme', 'whatsapp_number', 'phone', 'instagram_url', 'tiktok_url', 'address', 'description', 'store_type', 'city', 'district', 'other_url'] as const;
 
 const inputClass = (hasError: boolean) =>
   `w-full bg-gray-50 border rounded-xl px-4 py-3 outline-none transition ${
     hasError ? 'border-red-400 focus:border-red-500' : 'border-gray-200 focus:border-orange-500'
   }`;
+
+const storeTypeOptions: { value: 'ONLINE' | 'PHYSICAL'; title: string; desc: string; Icon: typeof Globe }[] = [
+  { value: 'ONLINE', title: 'Onlayn', desc: 'Yalnız internet üzərindən', Icon: Globe },
+  { value: 'PHYSICAL', title: 'Fiziki mağaza', desc: 'Ünvanı olan mağaza', Icon: MapPin },
+];
+
+const labelClass = 'block text-xs font-bold text-gray-500 mb-2 uppercase tracking-wider';
 
 const FieldError = ({ id, text }: { id: string; text?: string }) =>
   text ? (
@@ -44,7 +55,16 @@ export const Settings = () => {
     theme: 'modern',
     status: '',
     suspension_reason: '',
+    store_type: '',
+    city: '',
+    district: '',
+    other_url: '',
   });
+  const [application, setApplication] = useState<StoreApplicationEntry[]>([]);
+
+  const isRejected = formData.status === 'REJECTED';
+  // PENDING_EMAIL / PENDING: the application is under review, so the profile cannot be changed.
+  const isReadOnly = formData.status === 'PENDING_EMAIL' || formData.status === 'PENDING';
 
   const [logoFile, setLogoFile] = useState<File | null>(null);
   const [coverFile, setCoverFile] = useState<File | null>(null);
@@ -76,7 +96,12 @@ export const Settings = () => {
           theme: data.theme || 'modern',
           status: data.status || '',
           suspension_reason: data.suspension_reason || '',
+          store_type: data.store_type || '',
+          city: data.city || '',
+          district: data.district || '',
+          other_url: data.other_url || '',
         });
+        setApplication(Array.isArray(data.application) ? data.application : []);
         setPreviewLogo(data.logo ? getImageUrl(data.logo) : null);
         setPreviewCover(data.cover_image ? getImageUrl(data.cover_image) : null);
         setLoading(false);
@@ -121,12 +146,8 @@ export const Settings = () => {
     }
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSaving(true);
-    setMessage(null);
-    setFieldErrors({});
-
+  // PATCHes the form. Returns true on success; on failure the error state is already set.
+  const patchStore = async (successText: string | null): Promise<boolean> => {
     const data = new FormData();
     data.append('name', formData.name);
     data.append('description', formData.description);
@@ -136,6 +157,15 @@ export const Settings = () => {
     data.append('instagram_url', formData.instagram_url);
     data.append('tiktok_url', formData.tiktok_url);
     data.append('theme', formData.theme);
+    if (isRejected) {
+      // Application fields are only editable while REJECTED. ONLINE shops carry no address.
+      const physical = formData.store_type === 'PHYSICAL';
+      if (formData.store_type) data.append('store_type', formData.store_type);
+      data.set('address', physical ? formData.address : '');
+      data.append('city', physical ? formData.city : '');
+      data.append('district', physical ? formData.district : '');
+      data.append('other_url', formData.other_url);
+    }
 
     if (logoFile) data.append('logo', logoFile);
     if (coverFile) data.append('cover_image', coverFile);
@@ -160,10 +190,56 @@ export const Settings = () => {
           whatsapp_number: typeof updated.whatsapp_number === 'string' ? updated.whatsapp_number : prev.whatsapp_number,
           phone: typeof updated.phone === 'string' ? updated.phone : prev.phone,
         }));
-        setMessage({ type: 'success', text: 'Məlumatlar uğurla yadda saxlanıldı!' });
+        if (successText) setMessage({ type: 'success', text: successText });
+        return true;
+      }
+      const errorData = await res.json().catch(() => ({}));
+      const parsed = parseApiError(errorData, 'Xəta baş verdi.', INLINE_ERROR_FIELDS);
+      setFieldErrors(parsed.fields);
+      setMessage({ type: 'error', text: parsed.message });
+      return false;
+    } catch {
+      setMessage({ type: 'error', text: NETWORK_ERROR_MESSAGE });
+      return false;
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isReadOnly) return;
+    setSaving(true);
+    setMessage(null);
+    setFieldErrors({});
+    try {
+      await patchStore('Məlumatlar uğurla yadda saxlanıldı!');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // REJECTED -> PENDING: save the corrections first, then resubmit. Both calls can answer 400
+  // with field errors (e.g. missing address for a physical shop); they share one error mapping.
+  const handleResubmit = async () => {
+    if (!isRejected) return;
+    setSaving(true);
+    setMessage(null);
+    setFieldErrors({});
+    try {
+      const saved = await patchStore(null);
+      if (!saved) return;
+      const token = localStorage.getItem('azcloth_token');
+      const res = await fetch(`${import.meta.env.VITE_API_URL}/api/seller/store/resubmit/`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.ok) {
+        setLogoFile(null);
+        setCoverFile(null);
+        setMessage({ type: 'success', text: 'Müraciətiniz yenidən göndərildi və yoxlamaya alındı.' });
+        fetchStoreData();
       } else {
         const errorData = await res.json().catch(() => ({}));
-        const parsed = parseApiError(errorData, 'Xəta baş verdi.', INLINE_ERROR_FIELDS);
+        const parsed = parseApiError(errorData, 'Müraciət yenidən göndərilə bilmədi.', INLINE_ERROR_FIELDS);
         setFieldErrors(parsed.fields);
         setMessage({ type: 'error', text: parsed.message });
       }
@@ -237,6 +313,8 @@ export const Settings = () => {
           <h1 className="font-serif text-2xl sm:text-3xl font-bold text-gray-900">Mağaza Tənzimləmələri</h1>
         </div>
 
+        <ApplicationStatusCard status={formData.status} application={application} />
+
         {isSuspended && (
           <div className="mb-6 p-6 rounded-3xl bg-red-50 border border-red-200 flex items-start gap-4">
             <div className="w-10 h-10 bg-red-100 text-red-600 rounded-full flex items-center justify-center flex-shrink-0">
@@ -256,6 +334,7 @@ export const Settings = () => {
 
         <div className="bg-white rounded-3xl border border-gray-100 p-5 sm:p-8 shadow-sm">
           <form onSubmit={handleSubmit} className="flex flex-col gap-8">
+            <fieldset disabled={isReadOnly} className="flex flex-col gap-8 min-w-0 border-0 p-0 m-0">
             <div className="flex flex-col md:flex-row gap-8 items-start">
               {/* Logo Upload */}
               <div className="flex flex-col items-center gap-4">
@@ -434,6 +513,125 @@ export const Settings = () => {
               </div>
             </div>
 
+            {isRejected && (
+              <>
+                <fieldset className="min-w-0 border-0 p-0 m-0">
+                  <legend className={labelClass}>Mağaza növü</legend>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {storeTypeOptions.map(({ value, title, desc, Icon }) => {
+                      const selected = formData.store_type === value;
+                      return (
+                        <label
+                          key={value}
+                          className={`relative flex items-center gap-3 min-h-[56px] border-2 rounded-xl p-4 cursor-pointer transition ${
+                            selected
+                              ? 'border-orange-500 bg-orange-50/40 ring-2 ring-orange-500/20'
+                              : fieldErrors.store_type
+                                ? 'border-red-300 hover:bg-gray-50'
+                                : 'border-gray-100 hover:border-gray-300 hover:bg-gray-50'
+                          }`}
+                        >
+                          <input
+                            type="radio"
+                            name="store_type"
+                            value={value}
+                            checked={selected}
+                            onChange={handleChange}
+                            className="sr-only"
+                          />
+                          <span
+                            className={`shrink-0 w-10 h-10 rounded-lg flex items-center justify-center ${
+                              selected ? 'bg-orange-500 text-white' : 'bg-gray-100 text-gray-500'
+                            }`}
+                          >
+                            <Icon size={20} />
+                          </span>
+                          <span className="min-w-0">
+                            <span className="block font-bold text-gray-900 text-sm">{title}</span>
+                            <span className="block text-xs text-gray-500 font-medium">{desc}</span>
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                  <FieldError id="store-type-error" text={fieldErrors.store_type} />
+                </fieldset>
+
+                {formData.store_type === 'PHYSICAL' && (
+                  <div className="flex flex-col gap-6">
+                    <div>
+                      <label htmlFor="store-city" className={labelClass}>Şəhər</label>
+                      <input
+                        type="text"
+                        id="store-city"
+                        name="city"
+                        value={formData.city}
+                        onChange={handleChange}
+                        autoComplete="address-level2"
+                        placeholder="Bakı"
+                        aria-invalid={Boolean(fieldErrors.city)}
+                        aria-describedby={fieldErrors.city ? 'store-city-error' : undefined}
+                        className={inputClass(Boolean(fieldErrors.city))}
+                      />
+                      <FieldError id="store-city-error" text={fieldErrors.city} />
+                    </div>
+                    <div>
+                      <label htmlFor="store-district" className={labelClass}>Rayon/ərazi</label>
+                      <input
+                        type="text"
+                        id="store-district"
+                        name="district"
+                        value={formData.district}
+                        onChange={handleChange}
+                        placeholder="Nəsimi"
+                        aria-invalid={Boolean(fieldErrors.district)}
+                        aria-describedby={fieldErrors.district ? 'store-district-error' : undefined}
+                        className={inputClass(Boolean(fieldErrors.district))}
+                      />
+                      <FieldError id="store-district-error" text={fieldErrors.district} />
+                    </div>
+                    <div>
+                      <label htmlFor="store-address" className={labelClass}>Tam ünvan</label>
+                      <input
+                        type="text"
+                        id="store-address"
+                        name="address"
+                        value={formData.address}
+                        onChange={handleChange}
+                        autoComplete="street-address"
+                        placeholder="Küçə, bina, mərtəbə"
+                        aria-invalid={Boolean(fieldErrors.address)}
+                        aria-describedby={fieldErrors.address ? 'store-address-error' : undefined}
+                        className={inputClass(Boolean(fieldErrors.address))}
+                      />
+                      <FieldError id="store-address-error" text={fieldErrors.address} />
+                    </div>
+                  </div>
+                )}
+
+                <div>
+                  <label htmlFor="store-other-url" className={labelClass}>Digər link</label>
+                  <input
+                    type="url"
+                    inputMode="url"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    id="store-other-url"
+                    name="other_url"
+                    value={formData.other_url}
+                    onChange={handleChange}
+                    placeholder="https://..."
+                    aria-invalid={Boolean(fieldErrors.other_url)}
+                    aria-describedby={fieldErrors.other_url ? 'store-other-url-error' : undefined}
+                    className={inputClass(Boolean(fieldErrors.other_url))}
+                  />
+                  <FieldError id="store-other-url-error" text={fieldErrors.other_url} />
+                </div>
+              </>
+            )}
+
+            {!isRejected && (
             <div>
               <label htmlFor="store-address" className="block text-xs font-bold text-gray-500 mb-2 uppercase tracking-wider">Mağaza Ünvanı</label>
               <input
@@ -449,6 +647,8 @@ export const Settings = () => {
               />
               <FieldError id="store-address-error" text={fieldErrors.address} />
             </div>
+            )}
+            </fieldset>
 
             {/* M2: sticky Save + status, always visible at 375px */}
             <StickyActionBar
@@ -456,10 +656,15 @@ export const Settings = () => {
               onDismiss={() => setMessage(null)}
               className="-mx-5 sm:-mx-8 -mb-5 sm:-mb-8 rounded-b-3xl"
             >
+              <div className="flex flex-col sm:flex-row gap-3 w-full sm:w-auto">
               <button
                 type="submit"
-                disabled={saving || isSuspended}
-                className="w-full sm:w-auto min-h-12 bg-orange-500 text-white font-bold px-8 rounded-xl hover:bg-orange-600 transition shadow-sm shadow-orange-200 flex items-center justify-center gap-2 disabled:opacity-50"
+                disabled={saving || isSuspended || isReadOnly}
+                className={`w-full sm:w-auto min-h-12 font-bold px-8 rounded-xl transition flex items-center justify-center gap-2 disabled:opacity-50 ${
+                  isRejected
+                    ? 'bg-white border border-gray-200 text-gray-900 hover:border-orange-500'
+                    : 'bg-orange-500 text-white hover:bg-orange-600 shadow-sm shadow-orange-200'
+                }`}
               >
                 {saving ? (
                   'Yadda saxlanılır...'
@@ -469,6 +674,17 @@ export const Settings = () => {
                   </>
                 )}
               </button>
+              {isRejected && (
+                <button
+                  type="button"
+                  onClick={handleResubmit}
+                  disabled={saving}
+                  className="w-full sm:w-auto min-h-12 bg-orange-500 text-white font-bold px-8 rounded-xl hover:bg-orange-600 transition shadow-sm shadow-orange-200 flex items-center justify-center gap-2 disabled:opacity-50"
+                >
+                  <Send size={20} /> Yenidən göndər
+                </button>
+              )}
+              </div>
             </StickyActionBar>
           </form>
         </div>

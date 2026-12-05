@@ -4,6 +4,10 @@ import { useNavigate } from 'react-router-dom';
 import { Eye, Shirt, X, FileSpreadsheet, Share2, CheckCircle, AlertTriangle } from 'lucide-react';
 import { SEO } from '../../components/SEO';
 import { SellerLayout } from '../../components/SellerLayout';
+import {
+  ApplicationStatusCard,
+  type StoreApplicationEntry,
+} from '../../components/seller/ApplicationStatusCard';
 
 export const Dashboard = () => {
   const { user } = useAuth();
@@ -14,6 +18,27 @@ export const Dashboard = () => {
   const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
   const [banner, setBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [storeStatus, setStoreStatus] = useState('');
+  const [application, setApplication] = useState<StoreApplicationEntry[]>([]);
+  const [statusLoaded, setStatusLoaded] = useState(false);
+
+  const fetchStoreStatus = useCallback(async () => {
+    const token = localStorage.getItem('azcloth_token');
+    try {
+      const res = await fetch(`${import.meta.env.VITE_API_URL}/api/seller/store/`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setStoreStatus(typeof data.status === 'string' ? data.status : '');
+        setApplication(Array.isArray(data.application) ? data.application : []);
+      }
+    } catch (err) {
+      console.error('API error:', err);
+    } finally {
+      setStatusLoaded(true);
+    }
+  }, []);
 
   const fetchProducts = useCallback(async () => {
     const token = localStorage.getItem('azcloth_token');
@@ -45,18 +70,26 @@ export const Dashboard = () => {
     }
     let active = true;
     void Promise.resolve().then(() => {
-      if (active) fetchProducts();
+      if (active) {
+        fetchProducts();
+        fetchStoreStatus();
+      }
     });
     return () => {
       active = false;
     };
-  }, [user, navigate, fetchProducts]);
+  }, [user, navigate, fetchProducts, fetchStoreStatus]);
+
+  // Product actions stay hidden until the store is approved (the API rejects them anyway).
+  const inReview = ['PENDING_EMAIL', 'PENDING', 'REJECTED'].includes(storeStatus);
+  const showActions = statusLoaded && !inReview;
 
   return (
     <SellerLayout>
       <SEO title="Satıcı Paneli" noindex={true} />
       <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4 mb-8">
         <h1 className="font-serif text-2xl sm:text-3xl font-bold text-gray-900">Məhsullarım</h1>
+        {showActions && (
         <div className="flex flex-wrap gap-3">
           {user?.store_slug && (
             <>
@@ -115,7 +148,20 @@ export const Dashboard = () => {
             + Yeni Məhsul
           </button>
         </div>
+        )}
       </div>
+
+      <ApplicationStatusCard status={storeStatus} application={application}>
+        {storeStatus === 'REJECTED' && (
+          <button
+            type="button"
+            onClick={() => navigate('/seller/settings')}
+            className="w-full sm:w-auto min-h-12 bg-orange-500 text-white font-bold px-6 rounded-xl hover:bg-orange-600 transition shadow-sm shadow-orange-200"
+          >
+            Məlumatları düzəlt
+          </button>
+        )}
+      </ApplicationStatusCard>
 
       {banner && (
         <div
@@ -141,7 +187,11 @@ export const Dashboard = () => {
             <div className="text-gray-300 flex justify-center mb-4">
               <Shirt size={48} />
             </div>
-            <p className="text-gray-500 font-medium">Hələ heç bir məhsulunuz yoxdur.</p>
+            <p className="text-gray-500 font-medium">
+              {inReview
+                ? 'Mağazanız təsdiqləndikdən sonra məhsul əlavə edə bilərsiniz.'
+                : 'Hələ heç bir məhsulunuz yoxdur.'}
+            </p>
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -190,7 +240,7 @@ export const Dashboard = () => {
       </div>
 
       {/* Excel Upload Modal */}
-      {showExcelModal && (
+      {showExcelModal && showActions && (
         <div className="fixed inset-0 bg-black/40 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-lg w-full shadow-2xl relative">
             <button
