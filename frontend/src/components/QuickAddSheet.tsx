@@ -57,7 +57,7 @@ export default function QuickAddSheet({ product, onClose, onAdded }: QuickAddShe
 
   const selected = pickVariant(variants, size, color)
   const inStock = !!selected && selected.stock > 0
-  const sizes = sizesOf(variants)
+  const sizes = sizesOf(variants).filter((s) => s !== '')
   const colors = size !== null ? colorsForSize(variants, size) : []
 
   useEffect(() => {
@@ -87,7 +87,10 @@ export default function QuickAddSheet({ product, onClose, onAdded }: QuickAddShe
   }
 
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-end md:items-center md:justify-center">
+    <div
+      className="fixed inset-0 z-50 flex items-end md:items-center md:justify-center"
+      onClick={(e) => e.stopPropagation()}
+    >
       <div className="fixed inset-0 bg-black/40" onClick={onClose} aria-hidden="true" />
       <div
         role="dialog"
