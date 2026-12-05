@@ -1,5 +1,7 @@
 """Open store registration: validation, snapshot and submission of applications."""
 
+from django.db import transaction
+from django.utils import timezone
 from django.utils.text import slugify
 from rest_framework.exceptions import ValidationError
 
@@ -17,6 +19,11 @@ LENGTH_LIMITED_FIELDS = (
 )
 TEXT_FIELDS = ('name', 'description', 'phone', 'city', 'district', 'address')
 URL_FIELDS = ('instagram_url', 'tiktok_url', 'other_url')
+URL_FIELD_LABELS = {
+    'instagram_url': 'Instagram linki',
+    'tiktok_url': 'TikTok linki',
+    'other_url': 'Digər link',
+}
 ADDRESS_FIELDS = ('city', 'district', 'address')
 APPLICATION_FIELDS = (
     'name', 'whatsapp_number', 'phone', 'store_type', 'city', 'district',
@@ -111,7 +118,9 @@ def clean_application_fields(data, *, partial=False):
     for key in URL_FIELDS:
         if wanted(key):
             try:
-                cleaned[key] = validate_safe_url(data.get(key), field_name=key)
+                cleaned[key] = validate_safe_url(
+                    data.get(key), field_name=URL_FIELD_LABELS[key], assume_https=True,
+                )
             except ValidationError as exc:
                 errors[key] = [str(m) for m in exc.detail]
 
@@ -155,6 +164,29 @@ def submit_application(store, user):
     )
     notify_admins_new_application(application)
     return application
+
+
+def promote_verified_seller(user):
+    """Submit the application of a seller whose email is now verified.
+
+    Every route that verifies an email (OTP, password reset, Google login, and
+    the seller status view as a self-heal) calls this. Only a PENDING_EMAIL
+    store moves, to PENDING (never ACTIVE), via a conditional update, so calling
+    it again never creates a second application. Returns the application or None.
+    """
+    with transaction.atomic():
+        pks = list(
+            Store.objects.filter(owner=user, status=Store.STATUS_PENDING_EMAIL)
+            .values_list('pk', flat=True)
+        )
+        application = None
+        for pk in pks:
+            moved = Store.objects.filter(pk=pk, status=Store.STATUS_PENDING_EMAIL).update(
+                status=Store.STATUS_PENDING, updated_at=timezone.now(),
+            )
+            if moved == 1:
+                application = submit_application(Store.objects.get(pk=pk), user)
+        return application
 
 
 def notify_admins_new_application(application):

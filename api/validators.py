@@ -1,4 +1,5 @@
 import os
+import re
 from decimal import Decimal, InvalidOperation
 from PIL import Image, UnidentifiedImageError
 from django.core.exceptions import ValidationError as DjangoValidationError
@@ -44,13 +45,34 @@ def validate_image_upload(file, max_mb=5):
     return file
 
 
-def validate_safe_url(value, field_name='URL'):
-    """Allow empty string or a valid http/https URL; reject unsafe schemes."""
+# A leading "scheme:" without dots (javascript:, data:, mailto:) is an explicit
+# scheme; "instagram.com/x" or "shop.az:8080" is a bare host.
+_EXPLICIT_SCHEME = re.compile(r'^[A-Za-z][A-Za-z0-9+\-]*:')
+
+
+def default_https_scheme(value):
+    """Prepend https:// to a non-empty value typed without a scheme."""
+    cleaned = '' if value is None else str(value).strip()
+    if not cleaned or '://' in cleaned or _EXPLICIT_SCHEME.match(cleaned):
+        return cleaned
+    if cleaned.startswith('//'):
+        return 'https:' + cleaned
+    return 'https://' + cleaned
+
+
+def validate_safe_url(value, field_name='URL', assume_https=False):
+    """Allow empty string or a valid http/https URL; reject unsafe schemes.
+
+    With ``assume_https`` a value typed without a scheme (``instagram.com/x``)
+    gets ``https://`` before validation; explicit schemes are left untouched.
+    """
     if value is None:
         return ''
     cleaned = str(value).strip()
     if not cleaned:
         return ''
+    if assume_https:
+        cleaned = default_https_scheme(cleaned)
 
     validator = URLValidator(schemes=['http', 'https'])
     try:

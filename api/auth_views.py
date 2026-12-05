@@ -338,7 +338,7 @@ class RegisterView(generics.CreateAPIView):
 
 from django.contrib.auth.hashers import check_password, make_password
 from django.db import transaction
-from apps.stores.applications import submit_application
+from apps.stores.applications import promote_verified_seller
 
 
 class VerifyEmailView(APIView):
@@ -391,13 +391,7 @@ class VerifyEmailView(APIView):
             if user.role == User.ROLE_SELLER:
                 # OTP never activates a store: it only submits the application
                 # for admin review (conditional update keeps re-verification idempotent).
-                with transaction.atomic():
-                    moved = Store.objects.filter(
-                        owner=user, status=Store.STATUS_PENDING_EMAIL,
-                    ).update(status=Store.STATUS_PENDING)
-                    if moved == 1:
-                        store = Store.objects.get(owner=user, status=Store.STATUS_PENDING)
-                        submit_application(store, user)
+                promote_verified_seller(user)
 
             refresh = RefreshToken.for_user(user)
             response = Response({
@@ -512,6 +506,9 @@ class GoogleLoginView(APIView):
                     user.set_unusable_password()
                     user.is_email_verified = True
                     user.save(update_fields=['password', 'is_email_verified'])
+                if user.role == User.ROLE_SELLER:
+                    # Google proved the email: submit a waiting store application.
+                    promote_verified_seller(user)
             else:
                 base_username = email.split('@')[0] or 'user'
                 username = base_username
@@ -787,5 +784,8 @@ class PasswordResetConfirmView(APIView):
             user.save(update_fields=['password', 'is_email_verified'])
         else:
             user.save(update_fields=['password'])
+        if user.role == User.ROLE_SELLER:
+            # The reset OTP proved the email: submit a waiting store application.
+            promote_verified_seller(user)
 
         return Response({'message': 'Şifrəniz uğurla yeniləndi.'})

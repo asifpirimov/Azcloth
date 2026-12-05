@@ -143,12 +143,21 @@ class AdminApplicationDecisionView(APIView):
                 .order_by('-submitted_at', '-id')
                 .first()
             )
+            decided = 0
             if latest:
-                StoreApplication.objects.filter(
+                decided = StoreApplication.objects.filter(
                     pk=latest.pk, decision=StoreApplication.DECISION_PENDING,
                 ).update(
                     decision=new_decision, decided_by=request.user, decided_at=timezone.now(),
                     rejection_reason=reason or '',
+                )
+            if action == 'approve' and decided != 1:
+                # Fail closed: never activate a store without deciding exactly one
+                # pending application row. Rolling back restores PENDING.
+                transaction.set_rollback(True)
+                return Response(
+                    {'error': STALE_MSG, 'status': Store.STATUS_PENDING},
+                    status=status.HTTP_409_CONFLICT,
                 )
             if action == 'approve':
                 log_audit(request.user, 'approve_store', 'Store', store.pk)

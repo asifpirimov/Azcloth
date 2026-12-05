@@ -101,11 +101,11 @@ class SellerStoreUpdateSerializer(serializers.ModelSerializer):
 
     def validate_instagram_url(self, value):
         from .validators import validate_safe_url
-        return validate_safe_url(value, field_name='Instagram URL')
+        return validate_safe_url(value, field_name='Instagram linki', assume_https=True)
 
     def validate_tiktok_url(self, value):
         from .validators import validate_safe_url
-        return validate_safe_url(value, field_name='TikTok URL')
+        return validate_safe_url(value, field_name='TikTok linki', assume_https=True)
 
     def validate_theme(self, value):
         if value not in dict(Store.THEME_CHOICES):

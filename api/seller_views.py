@@ -12,7 +12,9 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.products.models import Category, Product, ProductImage, ProductReview, ProductVariant
-from apps.stores.applications import clean_application_fields, snapshot, submit_application
+from apps.stores.applications import (
+    clean_application_fields, promote_verified_seller, snapshot, submit_application,
+)
 from apps.stores.models import Store
 from .serializers import (
     PUBLISH_REQUIRES_IMAGE_MSG,
@@ -390,6 +392,11 @@ class SellerStoreView(APIView):
         store = request.user.stores.first()
         if not store:
             return Response({"error": "Mağaza tapılmadı"}, status=404)
+        if store.status == Store.STATUS_PENDING_EMAIL and request.user.is_email_verified:
+            # Self-heal: the email was verified by a route that did not submit
+            # the application yet. Moves only PENDING_EMAIL -> PENDING.
+            promote_verified_seller(request.user)
+            store = request.user.stores.first()
         data = dict(StoreSerializer(store, context={'request': request}).data)
         # Owner-only history; never the admin_note or the stored data snapshot.
         data['application'] = list(
