@@ -483,7 +483,11 @@ export const Settings = () => {
               <div>
                 <label htmlFor="store-instagram" className="block text-xs font-bold text-gray-500 mb-2 uppercase tracking-wider">Instagram Linki</label>
                 <input
-                  type="url"
+                  type="text"
+                  inputMode="url"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
                   id="store-instagram"
                   name="instagram_url"
                   value={formData.instagram_url}
@@ -499,7 +503,11 @@ export const Settings = () => {
               <div>
                 <label htmlFor="store-tiktok" className="block text-xs font-bold text-gray-500 mb-2 uppercase tracking-wider">TikTok Linki</label>
                 <input
-                  type="url"
+                  type="text"
+                  inputMode="url"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
                   id="store-tiktok"
                   name="tiktok_url"
                   value={formData.tiktok_url}
@@ -612,7 +620,7 @@ export const Settings = () => {
                 <div>
                   <label htmlFor="store-other-url" className={labelClass}>Digər link</label>
                   <input
-                    type="url"
+                    type="text"
                     inputMode="url"
                     autoCapitalize="none"
                     autoCorrect="off"

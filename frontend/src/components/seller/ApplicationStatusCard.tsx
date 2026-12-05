@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Clock, XCircle } from 'lucide-react';
+import { formatDate as formatAzDate } from '../../utils/applicationDisplay';
 
 export interface StoreApplicationEntry {
   submitted_at: string;
@@ -19,12 +20,7 @@ const STATUS_LABELS: Record<string, string> = {
   REJECTED: 'Rədd edilib',
 };
 
-const formatDate = (value: string | null | undefined): string => {
-  if (!value) return '';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '';
-  return date.toLocaleDateString('az-AZ', { day: 'numeric', month: 'long', year: 'numeric' });
-};
+const formatDate = (value: string | null | undefined): string => formatAzDate(value, '');
 
 interface ApplicationStatusCardProps {
   status: string;

@@ -241,7 +241,7 @@ export const StoreRegister = () => {
         <input
           id={id}
           name={key}
-          type="url"
+          type="text"
           inputMode="url"
           autoCapitalize="none"
           autoCorrect="off"
