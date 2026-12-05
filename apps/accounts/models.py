@@ -5,6 +5,9 @@ from django.utils import timezone
 import random
 import string
 
+# Checked with user.has_perm(); superusers hold it implicitly, the ADMIN role does not.
+VIEW_SUPPORT_PHONE_PERM = 'accounts.view_support_phone'
+
 class User(AbstractUser):
     ROLE_GUEST = 'GUEST'
     ROLE_BUYER = 'BUYER'
@@ -20,6 +23,14 @@ class User(AbstractUser):
     
     role = models.CharField(max_length=20, choices=ROLE_CHOICES, default=ROLE_BUYER)
     is_email_verified = models.BooleanField(default=False)
+    # Optional personal number for AzCloth support only. Visible to the user and to
+    # holders of accounts.view_support_phone; never to stores or the public.
+    support_phone = models.CharField(max_length=20, blank=True, default='')
+
+    class Meta(AbstractUser.Meta):
+        permissions = [
+            ('view_support_phone', 'Can view personal support phone'),
+        ]
 
     def is_buyer(self):
         return self.role == self.ROLE_BUYER
