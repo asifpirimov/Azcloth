@@ -249,3 +249,43 @@ class SellingGateTests(Base):
         res = self.client_s.post(PRODUCTS, self.product_payload(), format='multipart')
         self.assertEqual(res.status_code, 403)
         self.assertIn('dayandırıldığı', str(res.json()))
+
+
+class PatchDoesNotClobberStatusTests(Base):
+    """Profile PATCH must write only the edited fields, never a stale status."""
+
+    def _patch_with_stale(self, body):
+        from unittest.mock import patch
+        from django.db.models.query import QuerySet
+
+        stale = Store.objects.get(pk=self.store.pk)
+        real_first = QuerySet.first
+
+        def first_returning_stale(qs):
+            if qs.model is Store:
+                return stale
+            return real_first(qs)
+
+        return stale, first_returning_stale, patch, QuerySet
+
+    def test_active_patch_does_not_undo_concurrent_suspend(self):
+        self.set_status(Store.STATUS_ACTIVE)
+        stale, fake, patch, QuerySet = self._patch_with_stale({})
+        Store.objects.filter(pk=self.store.pk).update(
+            status=Store.STATUS_SUSPENDED, suspension_reason='admin',
+        )
+        with patch.object(QuerySet, 'first', fake):
+            self.client_s.patch(URL, {'description': 'yeni'}, format='json')
+        self.store.refresh_from_db()
+        self.assertEqual(self.store.status, Store.STATUS_SUSPENDED)
+        self.assertEqual(self.store.suspension_reason, 'admin')
+
+    def test_rejected_patch_does_not_undo_concurrent_resubmit(self):
+        self.set_status(Store.STATUS_REJECTED)
+        stale, fake, patch, QuerySet = self._patch_with_stale({})
+        Store.objects.filter(pk=self.store.pk).update(status=Store.STATUS_PENDING)
+        with patch.object(QuerySet, 'first', fake):
+            self.client_s.patch(URL, {'description': 'yeni'}, format='json')
+        self.store.refresh_from_db()
+        self.assertEqual(self.store.status, Store.STATUS_PENDING)
+        self.assertEqual(self.store.admin_note, 'SECRET-NOTE')

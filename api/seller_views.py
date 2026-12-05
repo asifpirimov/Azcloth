@@ -481,7 +481,13 @@ class SellerStoreView(APIView):
         app_keys = ('store_type', 'city', 'district', 'other_url')
         app_data = {key: text_fields[key] for key in app_keys if key in text_fields}
         app_updates = clean_application_fields(app_data, partial=True) if app_data else {}
-        store = serializer.save(**image_updates, **app_updates)
+        # Write only the edited columns: a whole-row save would write back the
+        # status read at request start and undo a concurrent admin decision.
+        updates = {**serializer.validated_data, **image_updates, **app_updates}
+        for key, value in updates.items():
+            setattr(store, key, value)
+        store.save(update_fields=[*updates, 'updated_at'])
+        store.refresh_from_db(fields=['status', 'suspension_reason'])
         return Response(StoreSerializer(store, context={'request': request}).data)
 
 
