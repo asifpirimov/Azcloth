@@ -4,6 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import { GoogleLogin } from '@react-oauth/google';
 import { SEO } from '../../components/SEO';
 import { OtpStep } from '../../components/OtpStep';
+import { AccountTypeSwitch } from '../../components/AccountTypeSwitch';
 
 export const Register = () => {
   const hasGoogleClient = Boolean(import.meta.env.VITE_GOOGLE_CLIENT_ID);
@@ -155,6 +156,8 @@ export const Register = () => {
         <h1 className="font-serif text-3xl font-bold text-gray-900 mb-2">Qeydiyyat</h1>
         <p className="text-gray-500">Yeni alıcı hesabı yaradın</p>
       </div>
+
+      <AccountTypeSwitch active="buyer" />
 
       {error && (
         <div className="mb-6 p-4 bg-red-50 text-red-600 rounded-xl text-sm font-medium">

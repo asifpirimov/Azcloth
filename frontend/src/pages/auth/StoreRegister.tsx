@@ -3,6 +3,7 @@ import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { Store, Globe, MapPin } from 'lucide-react';
 import { OtpStep } from '../../components/OtpStep';
+import { AccountTypeSwitch } from '../../components/AccountTypeSwitch';
 import { SEO } from '../../components/SEO';
 import { WhatsAppCard } from '../../components/WhatsAppCard';
 import { parseApiError, errorMessage } from '../../utils/apiErrors';
@@ -267,6 +268,7 @@ export const StoreRegister = () => {
     <div className="min-h-screen bg-[#fcfbf8] px-4 py-6 sm:py-12 flex justify-center">
       <SEO title="Mağaza Müraciəti" noindex={true} />
       <div className="bg-white rounded-3xl border border-gray-100 p-5 sm:p-10 max-w-xl w-full shadow-xl self-start min-w-0">
+        <AccountTypeSwitch active="seller" />
         <div className="text-center mb-8">
           <div className="w-16 h-16 bg-orange-100 text-orange-500 rounded-full flex items-center justify-center mx-auto mb-6">
             <Store size={32} />
