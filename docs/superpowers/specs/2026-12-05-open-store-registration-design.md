@@ -195,9 +195,11 @@ ACTIVE ⇄ INACTIVE (seller hide / admin reactivate), SUSPENDED: unchanged.
   4. API checks.
   5. Promote Vercel.
   6. Phone smoke test, including one real test application that is then rejected and resubmitted.
-- **Rollback:**
-  - Frontend: re-promote the previous Vercel build.
-  - Backend: redeploy the previous commit. The schema changes are additive, so the old code keeps working with the new columns present.
+- **Rollback (prefer roll-forward):**
+  - Rollback to the previous release is read-only safe (browsing, existing sellers, admin moderation), but store creation and onboarding are broken until roll-forward. Prefer a roll-forward fix.
+  - Why: after `0005` on Postgres the new NOT NULL columns (`city`, `district`, `other_url`, `store_type`, `admin_note`) have no database default, so old code that creates `Store` rows (the old invite creation, Django admin "add store") fails. The old `VerifyEmailView` only moves `INVITED` stores, so applicants in `PENDING_EMAIL` or `PENDING` are not handled by old code and stay stranded until roll-forward.
+  - Frontend: re-promote the previous Vercel build only together with the backend rollback (the old frontend does not understand the new store statuses).
+  - Backend: redeploy the previous commit only if roll-forward is impossible; the database stays at the new schema.
 
 ### 5.6 Tests (TDD, local SQLite only)
 

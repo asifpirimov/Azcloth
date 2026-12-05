@@ -50,6 +50,11 @@ Not yet `DEPLOYMENT_READY`. Remaining gates:
 
 Release gates: encrypted backup first; Founder approval for production migrations `stores/0005`-`0007`; backend and frontend must ship together (the old frontend does not understand the new store statuses).
 
+- **Read-only pre-deploy check:** `SELECT count(*) FROM stores_store WHERE status='INVITED' AND owner_id IS NOT NULL` must return `0`. An owned `INVITED` store can no longer be verified to `ACTIVE` by the new code; resolve any such row with the Founder before deploying.
+- **Deploy order:** backend first (Render; its build runs `migrate`), then verify `/api/health/` and `/api/admin/applications/` (as admin), then promote the Vercel frontend immediately. Never frontend first.
+- **Smoke steps (phone):** one real test application that is rejected and resubmitted; and "apply, close the tab before entering the code, use *forgot password* -> the application appears in the admin queue".
+- **Rollback:** rollback to the previous release is read-only safe (browsing, existing sellers, admin moderation), but store creation/onboarding is broken until roll-forward; prefer roll-forward. After `0005` the new NOT NULL columns (`city`, `district`, `other_url`, `store_type`, `admin_note`) have no DB default, so old code that creates `Store` rows (old invite creation, Django admin add) fails. Applicants in `PENDING_EMAIL`/`PENDING` are not handled by old code.
+
 ## 2. Final Verified Check Matrix (Post-Wave 2 Remediation, Observed)
 
 | Check | Command | Outcome | Notes |
