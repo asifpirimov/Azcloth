@@ -42,6 +42,14 @@ Not yet `DEPLOYMENT_READY`. Remaining gates:
 - a real-device check at 375px;
 - merging the branches and a Founder-approved deploy.
 
+## 1b. Open Store Registration (2026-12-05)
+
+| Branch | Feature | Status | Evidence |
+| :--- | :--- | :--- | :--- |
+| `feat/open-store-registration` | Founder-approved (2026-12-05) replacement of invite-link onboarding with open applications: `/store-register` -> email confirmation (`PENDING_EMAIL`) -> admin review (`PENDING`, "Yoxlamada") -> approve/activate (`ACTIVE`) or reject with mandatory reason (`REJECTED`) -> owner corrects and resubmits; application and rejection history is preserved; a store is not public until approved. Seller terms, contact copy and AGENTS.md updated. | **REVIEW_REQUIRED** (`IMPLEMENTING` -> `REVIEW_REQUIRED`) | Tasks 1-11 implemented; independent QA not yet run. **Not deployed.** |
+
+Release gates: encrypted backup first; Founder approval for production migrations `stores/0005`-`0007`; backend and frontend must ship together (the old frontend does not understand the new store statuses).
+
 ## 2. Final Verified Check Matrix (Post-Wave 2 Remediation, Observed)
 
 | Check | Command | Outcome | Notes |

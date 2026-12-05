@@ -1,12 +1,12 @@
 import React, { useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Store } from 'lucide-react';
 import { SEO } from '../../components/SEO';
 import { WhatsAppCard } from '../../components/WhatsAppCard';
 import { siteConfig, supportEmailLink } from '../../config/site';
 
 const DEFAULT_SELLER_MESSAGE =
-  'Salam, mağazamızı AzCloth platformasına əlavə etmək üçün dəvət linki almaq istəyirik.\nMağaza adı: \nInstagram/TikTok səhifəsi: ';
+  'Salam, mağazamızı AzCloth platformasına əlavə etmək barədə sualımız var.\nMağaza adı: \nInstagram/TikTok səhifəsi: ';
 
 export const Contact = () => {
   const [searchParams] = useSearchParams();
@@ -54,13 +54,16 @@ export const Contact = () => {
             <Store size={20} />
           </div>
           <div>
-            <h2 className="font-bold text-gray-900 text-lg mb-1">Dəvət Əsaslı Mağaza Qəbulu</h2>
+            <h2 className="font-bold text-gray-900 text-lg mb-1">Mağaza Müraciəti və Admin Təsdiqi</h2>
             <p className="text-sm text-gray-700 leading-relaxed">
-              AzCloth-da mağazalar keyfiyyət və güvən standartlarını qorumaq üçün{' '}
-              <strong>kurasiya olunmuş dəvət linki (INVITED → ACTIVE)</strong> ilə qəbul edilir. Mağazalar üçün AzCloth-da yer almaq{' '}
+              Mağaza açmaq üçün{' '}
+              <Link to="/store-register" className="font-bold text-orange-600 hover:underline">
+                müraciət formasını
+              </Link>{' '}
+              doldurun. Müraciət e-poçt təsdiqindən sonra <strong>admin tərəfindən yoxlanılır</strong>; mağaza yalnız təsdiq
+              edildikdən sonra platformada görünür. Mağazalar üçün AzCloth-da yer almaq{' '}
               <strong>ödənişsizdir</strong> və bütün müştəri sorğuları birbaşa sizin WhatsApp nömrənizə yönlənir.
-              Dəvət linki əldə etmək üçün aşağıdakı forma və ya e-poçt vasitəsilə mağaza adınızı və sosial media
-              səhifənizi bizə göndərin.
+              Suallarınız üçün aşağıdakı forma və ya e-poçt vasitəsilə bizimlə əlaqə saxlaya bilərsiniz.
             </p>
           </div>
         </div>
@@ -77,7 +80,7 @@ export const Contact = () => {
         <WhatsAppCard
           message={
             isSellerIntent
-              ? 'Salam, mağazamızı AzCloth-a qoşmaq üçün dəvət linki almaq istəyirəm.'
+              ? 'Salam, mağazamızı AzCloth-a qoşmaq barədə sualım var.'
               : 'Salam, AzCloth haqqında məlumat almaq istəyirəm.'
           }
         />
