@@ -734,14 +734,15 @@ class Wave3AdversarialAndLifecycleTests(BaseAzClothMixin, TestCase):
         e2e_store = Store.objects.get(name='E2E Boutique')
         self.assertEqual(e2e_store.status, Store.STATUS_PENDING_EMAIL)
         self.assertEqual(anon.get(f'/api/stores/{e2e_store.slug}/').status_code, 404)
-        # Fixture: stand-in for the old invite-OTP activation (VerifyEmailView changes in Task 4).
-        Store.objects.filter(pk=e2e_store.pk).update(status=Store.STATUS_INVITED)
 
         seller_otp = mock_send.call_args.kwargs['otp']
         s_ver = anon.post('/api/auth/verify-email/', {'email': 'e2e_seller@example.com', 'otp': seller_otp}, format='json')
         self.assertEqual(s_ver.status_code, 200)
         e2e_store.refresh_from_db()
-        self.assertEqual(e2e_store.status, Store.STATUS_ACTIVE)
+        self.assertEqual(e2e_store.status, Store.STATUS_PENDING)  # OTP submits the application, never activates
+        self.assertEqual(anon.get(f'/api/stores/{e2e_store.slug}/').status_code, 404)
+        # Stand-in for admin approval so the rest of the lifecycle has an ACTIVE store.
+        Store.objects.filter(pk=e2e_store.pk).update(status=Store.STATUS_ACTIVE)
         seller_access = s_ver.json()['access']
 
         seller_client = APIClient()

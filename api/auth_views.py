@@ -337,6 +337,8 @@ class RegisterView(generics.CreateAPIView):
         }, status=201)
 
 from django.contrib.auth.hashers import check_password, make_password
+from django.db import transaction
+from apps.stores.applications import submit_application
 
 
 class VerifyEmailView(APIView):
@@ -387,9 +389,15 @@ class VerifyEmailView(APIView):
             user.save(update_fields=['is_email_verified'])
 
             if user.role == User.ROLE_SELLER:
-                Store.objects.filter(owner=user, status=Store.STATUS_INVITED).update(
-                    status=Store.STATUS_ACTIVE
-                )
+                # OTP never activates a store: it only submits the application
+                # for admin review (conditional update keeps re-verification idempotent).
+                with transaction.atomic():
+                    moved = Store.objects.filter(
+                        owner=user, status=Store.STATUS_PENDING_EMAIL,
+                    ).update(status=Store.STATUS_PENDING)
+                    if moved == 1:
+                        store = Store.objects.get(owner=user, status=Store.STATUS_PENDING)
+                        submit_application(store, user)
 
             refresh = RefreshToken.for_user(user)
             response = Response({

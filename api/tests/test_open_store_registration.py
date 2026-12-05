@@ -1,9 +1,12 @@
 """Open store registration: POST /api/auth/store-register/ without an invitation token."""
 
+from datetime import timedelta
 from unittest.mock import patch
 
+from django.contrib.auth.hashers import make_password
 from django.core.cache import cache
 from django.test import TestCase
+from django.utils import timezone
 from rest_framework.test import APIClient
 
 from apps.accounts.models import EmailVerification, User
@@ -194,3 +197,71 @@ class OpenStoreRegistrationTests(TestCase):
     def test_store_token_verify_removed(self):
         res = self.client.get('/api/auth/store-token-verify/?token=x')
         self.assertEqual(res.status_code, 404)
+
+
+VERIFY_URL = '/api/auth/verify-email/'
+
+
+class OtpSubmitsApplicationTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.client = APIClient()
+
+    def tearDown(self):
+        cache.clear()
+
+    def _register(self):
+        with patch('api.auth_views._send_otp_email') as mock_send:
+            res = self.client.post(URL, payload(), format='json')
+        self.assertEqual(res.status_code, 201, res.content)
+        return mock_send.call_args.kwargs['otp']
+
+    def _verify(self, otp):
+        return self.client.post(
+            VERIFY_URL, {'email': 'newseller@example.com', 'otp': otp}, format='json',
+        )
+
+    def test_otp_moves_to_pending_and_creates_one_application(self):
+        otp = self._register()
+        res = self._verify(otp)
+        self.assertEqual(res.status_code, 200, res.content)
+        store = Store.objects.get(owner__username='newseller')
+        self.assertEqual(store.status, Store.STATUS_PENDING)
+        apps = StoreApplication.objects.filter(store=store)
+        self.assertEqual(apps.count(), 1)
+        self.assertEqual(apps.first().data['name'], 'Aysel Moda')
+
+    def test_otp_never_activates_store(self):
+        otp = self._register()
+        self._verify(otp)
+        store = Store.objects.get(owner__username='newseller')
+        self.assertEqual(store.status, Store.STATUS_PENDING)
+        res = APIClient().get('/api/stores/')
+        data = res.json()
+        items = data['results'] if isinstance(data, dict) and 'results' in data else data
+        self.assertNotIn(store.slug, {i['slug'] for i in items})
+        self.assertEqual(APIClient().get(f'/api/stores/{store.slug}/').status_code, 404)
+
+    def test_second_otp_verify_does_not_duplicate_application(self):
+        otp = self._register()
+        self.assertEqual(self._verify(otp).status_code, 200)
+        # Resend is refused once verified, so issue a fresh code directly to
+        # simulate a second valid OTP arriving for the same user.
+        user = User.objects.get(username='newseller')
+        EmailVerification.objects.create(
+            user=user, email=user.email, otp_hash=make_password('654321'),
+            expires_at=timezone.now() + timedelta(minutes=10),
+        )
+        otp2 = '654321'
+        self.assertEqual(self._verify(otp2).status_code, 200)
+        self.assertEqual(StoreApplication.objects.count(), 1)
+        store = Store.objects.get(owner__username='newseller')
+        self.assertEqual(store.status, Store.STATUS_PENDING)
+
+    def test_legacy_invited_store_not_activated_by_otp(self):
+        otp = self._register()
+        Store.objects.filter(owner__username='newseller').update(status=Store.STATUS_INVITED)
+        self.assertEqual(self._verify(otp).status_code, 200)
+        store = Store.objects.get(owner__username='newseller')
+        self.assertEqual(store.status, Store.STATUS_INVITED)
+        self.assertEqual(StoreApplication.objects.count(), 0)
