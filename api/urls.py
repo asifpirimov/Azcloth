@@ -25,7 +25,7 @@ from .auth_views import (
     StoreRegisterView,
     VerifyEmailView,
 )
-from .seller_views import SellerProductViewSet, SellerStatisticsView, SellerStoreView
+from .seller_views import SellerProductViewSet, SellerStatisticsView, SellerStoreResubmitView, SellerStoreView
 from .admin_views import (
     AdminDashboardView,
     AdminProductReportActionView,
@@ -47,6 +47,7 @@ urlpatterns = [
     path('sitemap-data/', SitemapDataView.as_view(), name='api_sitemap_data'),
 
     path('seller/store/', SellerStoreView.as_view(), name='seller_store'),
+    path('seller/store/resubmit/', SellerStoreResubmitView.as_view(), name='seller_store_resubmit'),
     path('seller/statistics/', SellerStatisticsView.as_view(), name='seller_statistics'),
     path('', include(router.urls)),
     path('products/<slug:slug>/reviews/', ProductReviewListCreateAPIView.as_view(), name='product_reviews'),

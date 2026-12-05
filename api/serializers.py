@@ -18,7 +18,8 @@ class StoreSerializer(serializers.ModelSerializer):
             'id', 'name', 'slug', 'description', 'logo', 'cover_image',
             'theme', 'phone', 'whatsapp_number', 'address', 'instagram_url',
             'tiktok_url', 'status', 'suspension_reason', 'avg_rating',
-            'product_count', 'updated_at'
+            'product_count', 'updated_at', 'store_type', 'city', 'district',
+            'other_url',
         ]
 
     def to_representation(self, instance):
@@ -29,6 +30,10 @@ class StoreSerializer(serializers.ModelSerializer):
         is_admin = bool(user and user.is_authenticated and hasattr(user, 'is_admin_role') and user.is_admin_role())
         if not (is_owner or is_admin):
             data['suspension_reason'] = None
+            if instance.store_type == Store.TYPE_ONLINE:
+                data['address'] = ''
+                data['city'] = ''
+                data['district'] = ''
         return data
 
     def get_avg_rating(self, obj):
@@ -71,12 +76,19 @@ class SellerStoreUpdateSerializer(serializers.ModelSerializer):
     instagram_url = serializers.CharField(allow_blank=True, max_length=200)
     tiktok_url = serializers.CharField(allow_blank=True, max_length=200)
     theme = serializers.CharField()
+    # Application fields: validated/normalised by clean_application_fields in
+    # SellerStoreView; accepted here so they pass through the field whitelist.
+    store_type = serializers.CharField(allow_blank=True)
+    city = serializers.CharField(allow_blank=True)
+    district = serializers.CharField(allow_blank=True)
+    other_url = serializers.CharField(allow_blank=True)
 
     class Meta:
         model = Store
         fields = [
             'name', 'description', 'address', 'phone', 'whatsapp_number',
-            'instagram_url', 'tiktok_url', 'theme',
+            'instagram_url', 'tiktok_url', 'theme', 'store_type', 'city',
+            'district', 'other_url',
         ]
 
     def validate_phone(self, value):
